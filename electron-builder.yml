@@ -12,6 +12,7 @@ directories:
 
 # 保持未打包 asar：与验证过的目录结构一致，出问题也能直接看源码
 asar: false
+publish: null
 
 files:
   - "**/*"

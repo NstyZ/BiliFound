@@ -43,7 +43,7 @@ jobs:
         run: node tools/build-win.js --zip
 
       - name: Build Windows Setup & Portable EXE
-        run: npm run setup -- --publish never
+        run: npm run setup
 
       - name: Compute SHA256 checksums
         shell: pwsh
