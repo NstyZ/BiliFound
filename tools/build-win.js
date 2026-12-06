@@ -30,6 +30,9 @@ const ignore = [
   /^\/dist($|\/)/,
   /^\/dist-installer($|\/)/,
   /^\/docs($|\/)/,
+  /^\/preview($|\/)/,
+  /^\/BiliFound-darwin-arm64($|\/)/,
+  /^\/\.github($|\/)/,
   /^\/\.npm-cache($|\/)/,
   /^\/\.eb-cache($|\/)/,
   /^\/\.electron-cache($|\/)/,
@@ -40,6 +43,7 @@ const ignore = [
   /^\/node_modules\/app-builder-lib($|\/)/,
   /^\/node_modules\/dmg-builder($|\/)/,
   /^\/node_modules\/\.bin($|\/)/,
+  /\.command$/,
   /npm-install\.log$|probe\.log$|smoke\.log$|eb\d*\.log$|zipfinal\.log$/,
 ];
 
@@ -96,25 +100,41 @@ async function main() {
   // 资源自检：图标相关文件、app 源码、hls.js 必须在包里
   const required = [
     'resources/app/main.js',
+    'resources/app/preload.js',
+    'resources/app/player-preload.js',
+    'resources/app/live-preload.js',
     'resources/app/renderer/index.html',
+    'resources/app/renderer/style.css',
     'resources/app/renderer/app.js',
+    'resources/app/renderer/player.html',
+    'resources/app/renderer/live.html',
     'resources/app/node_modules/hls.js/dist/hls.min.js',
     'resources/app/assets/icon.ico',
     'resources/app/assets/icon.png',
   ];
+  let missing = 0;
   for (const rel of required) {
     const p = path.join(appPath, rel);
-    console.log(`${fs.existsSync(p) ? '[ok]  ' : '[missing]'} ${rel}`);
+    const ok = fs.existsSync(p);
+    if (!ok) missing += 1;
+    console.log(`${ok ? '[ok]  ' : '[missing]'} ${rel}`);
+  }
+  if (missing > 0) {
+    throw new Error(`打包自检失败：缺少 ${missing} 个必需文件`);
   }
 
   if (process.argv.includes('--zip')) {
     const zipOut = path.join(OUT, `BiliFound-${VERSION}-win32-x64.zip`);
     if (fs.existsSync(zipOut)) fs.unlinkSync(zipOut);
     console.log('\n[zip] 正在压缩…');
-    execFileSync('powershell.exe', [
-      '-NoProfile', '-Command',
-      `Compress-Archive -Path '${appPath}\\*' -DestinationPath '${zipOut}' -CompressionLevel Optimal`,
-    ], { stdio: 'inherit' });
+    if (process.platform === 'win32') {
+      execFileSync('powershell.exe', [
+        '-NoProfile', '-Command',
+        `Compress-Archive -Path '${appPath}\\*' -DestinationPath '${zipOut}' -CompressionLevel Optimal`,
+      ], { stdio: 'inherit' });
+    } else {
+      execFileSync('zip', ['-r', '-q', zipOut, '.'], { cwd: appPath, stdio: 'inherit' });
+    }
     console.log(`[zip] ${zipOut}  ${(fs.statSync(zipOut).size / 1024 / 1024).toFixed(1)} MB`);
   }
 }

@@ -76,6 +76,8 @@ try {
 
 // macOS 窗口遮挡计算 bug：窗口被误判遮挡后会停止渲染（Windows 无此问题）
 if (isMac) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+// 独立播放器 WebContentsView 初次打开需无需用户手势即可有声自动播放
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 /* ------------------------------ 设置 ------------------------------ */
 
@@ -84,6 +86,10 @@ let settings = {
   theme: 'auto',
   accent: 'pink',
   glassBlur: 30,
+  glassOpacity: 38,
+  reduceTransparency: false,
+  autoNext: true,
+  widescreen: false,
   density: 'comfortable',
   grain: true,
   background: { type: 'aurora', value: '', blur: 0, dim: 0.15 },
@@ -370,10 +376,11 @@ async function fetchDanmaku(cid) {
     list.push({
       time: Number(parts[0]) || 0,
       mode: Number(parts[1]) || 1,
+      size: Number(parts[2]) || 25,
       color: Number(parts[3]) || 16777215,
       text: decodeEntities(m[2]),
     });
-    if (list.length >= 800) break;
+    if (list.length >= 6000) break;
   }
   list.sort((a, b) => a.time - b.time);
   return { ok: true, count: list.length, list };
@@ -387,7 +394,7 @@ function hostFor(endpoint) {
     return 'https://api.vc.bilibili.com';
   }
   // 直播相关接口在 api.live.bilibili.com
-  if (endpoint.startsWith('/xlive/') || endpoint.startsWith('/room/') || endpoint.startsWith('/msg/')) {
+  if (endpoint.startsWith('/xlive/') || endpoint.startsWith('/room/') || endpoint.startsWith('/msg/') || endpoint.startsWith('/live_user/')) {
     return 'https://api.live.bilibili.com';
   }
   return 'https://api.bilibili.com';
@@ -504,13 +511,27 @@ function createShellWindow() {
 
   // 视频全屏时，窗口尺寸变化需要同步铺满播放器
   const refit = () => {
-    if (entry.videoFs) applyPlayerBounds(entry);
-    if (entry.liveFs) applyLiveBounds(entry);
+    if (entry.videoFs) {
+      applyPlayerBounds(entry);
+      entry.player?.webContents.executeJavaScript('window.__setFs && window.__setFs(true)').catch(() => {});
+    }
+    if (entry.liveFs) {
+      applyLiveBounds(entry);
+      entry.live?.webContents.executeJavaScript('window.__setFs && window.__setFs(true)').catch(() => {});
+    }
   };
   win.on('resize', refit);
   // enter/leave-full-screen 只有 macOS 会派发，Windows 靠 resize 兜底
-  win.on('enter-full-screen', refit);
-  win.on('leave-full-screen', refit);
+  win.on('enter-full-screen', () => {
+    refit();
+    pushWindowState(win);
+  });
+  win.on('leave-full-screen', () => {
+    if (entry.videoFs && !win.isFullScreen()) setVideoFullscreen(entry, false);
+    if (entry.liveFs && !win.isFullScreen()) setLiveFullscreen(entry, false);
+    refit();
+    pushWindowState(win);
+  });
   win.on('maximize', () => sendToWin(win, 'window-state', { maximized: true, fullscreen: win.isFullScreen() }));
   win.on('unmaximize', () => sendToWin(win, 'window-state', { maximized: false, fullscreen: win.isFullScreen() }));
   win.on('enter-html-full-screen', () => {
@@ -563,6 +584,8 @@ function destroyAuxViews(entry) {
   destroy(entry.action);
   entry.player = null;
   entry.web = null;
+  entry.live = null;
+  entry.action = null;
 }
 
 function entryFor(event) {
@@ -602,6 +625,7 @@ function ensurePlayer(entry) {
       partition: PARTITION,
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
       preload: path.join(__dirname, 'player-preload.js'),
     },
   });
@@ -820,7 +844,7 @@ ipcMain.on('player:cmd', (event, { cmd, value }) => {
   const MEDIA = "document.querySelectorAll('video, audio')";
   try {
     if (cmd === 'toggle') {
-      js(`(() => { const v=document.querySelector('video'); if(!v) return; v.paused ? v.play().catch(()=>{}) : v.pause(); })()`);
+      js(`(() => { if (window.__togglePlay) return window.__togglePlay(); const v=document.querySelector('video'); if(!v) return; v.paused ? v.play().catch(()=>{}) : v.pause(); })()`);
     } else if (cmd === 'seek') {
       js(`(() => { ${MEDIA}.forEach(m => { m.currentTime = ${Number(value) || 0}; }); })()`);
     } else if (cmd === 'volume') {
@@ -846,9 +870,22 @@ ipcMain.on('player:cmd', (event, { cmd, value }) => {
     } else if (cmd === 'shot') {
       js(`window.__shot && window.__shot()`);
     } else if (cmd === 'fullscreen') {
-      js(`(() => { const el = document.documentElement;
-        if (!document.fullscreenElement) el.requestFullscreen && el.requestFullscreen();
-        else document.exitFullscreen && document.exitFullscreen(); })()`);
+      setVideoFullscreen(entry, !entry.videoFs);
+    } else if (cmd === 'hide') {
+      try { entry.player.setVisible(false); } catch {}
+    } else if (cmd === 'show') {
+      if (entry.playerActive) {
+        try {
+          entry.player.setVisible(true);
+          entry.player.webContents.setAudioMuted(false);
+        } catch {}
+      }
+    } else if (cmd === 'glass') {
+      js(`window.__setGlass && window.__setGlass(${JSON.stringify(value || {})})`);
+    } else if (cmd === 'hasNext') {
+      js(`window.__setHasNext && window.__setHasNext(${value ? 'true' : 'false'})`);
+    } else if (cmd === 'danmakuInject') {
+      js(`window.__injectDanmaku && window.__injectDanmaku(${JSON.stringify(value || {})})`);
     }
   } catch {}
 });
@@ -891,14 +928,25 @@ ipcMain.handle('live:info', async (_e, { roomId }) => {
       } catch {}
     }
     const roomInfo = (data && (data.room_info || data)) || {};
+    const qns = new Set();
+    for (const st of streams) for (const fmt of st.format || []) for (const codec of fmt.codec || []) {
+      (codec.accept_qn || []).forEach((q) => qns.add(Number(q)));
+    }
+    const qualities = [...qns].filter(Boolean).sort((a, b) => b - a)
+      .map((qn) => ({ qn, label: LIVE_QN_NAMES[qn] || String(qn) }));
+    const currentQn = (data && data.playurl_info && data.playurl_info.playurl && data.playurl_info.playurl.g_qn) || 10000;
     return {
       ok: !!(m3u8 || flv),
       url: m3u8 || flv,
       isHls: !!m3u8,
       m3u8,
       flv,
+      roomId: roomInfo.room_id || roomId,
+      uid: roomInfo.uid || 0,
       title: roomInfo.title || '',
       live: (data && data.live_status === 1) || roomInfo.live_status === 1,
+      qualities,
+      currentQn,
       message: m3u8 || flv ? '' : '直播流获取失败',
     };
   } catch (err) {
@@ -942,8 +990,8 @@ function dmParse(buf) {
   return out;
 }
 
-async function startLiveDanmaku(entry, roomId) {
-  stopLiveDanmaku(entry);
+async function startLiveDanmaku(entry, roomId, retry = 0) {
+  if (retry === 0) stopLiveDanmaku(entry);
   try {
     const info = await apiFetchWbi('/xlive/web-room/v1/index/getDanmuInfo', { id: roomId, type: 0 });
     const token = info && info.data && info.data.token;
@@ -958,10 +1006,12 @@ async function startLiveDanmaku(entry, roomId) {
     const uid = await cookie('DedeUserID');
     const buvid = (await cookie('buvid3')) || (await cookie('buvid4'));
     const ws = new WebSocket(`wss://${host.host}:${host.wss_port}/sub`);
-    const state = { ws, roomId, timer: null, alive: false };
+    const state = { ws, roomId, timer: null, retryTimer: null, alive: false, stopped: false };
     entry.liveDm = state;
     ws.binaryType = 'arraybuffer';
     ws.addEventListener('open', () => {
+      if (state.stopped) return;
+      state.alive = true;
       ws.send(dmPacket(7, {
         uid: Number(uid) || 0, roomid: Number(roomId), protover: 3, platform: 'web', type: 2,
         key: token, buvid,
@@ -989,24 +1039,82 @@ async function startLiveDanmaku(entry, roomId) {
           const text = String((infoArr[1] || '').toString());
           const user = String(i2[1] || '');
           const color = Number(i0[3]) || 16777215;
+          const mode = Number(i0[1]) || 1;
+          const size = Number(i0[2]) || 25;
+          const emojiUrl = (i0[13] && typeof i0[13] === 'object' && i0[13].url) || '';
           if (text) {
             sendToWin(entry.win, 'live-danmaku', {
               type: 'danmaku',
               user,
               text,
               color,
+              mode,
+              size,
+              emojiUrl,
               uid: Number(i2[0]) || 0,
               level: userLevel,
               isAdmin,
               guard,
               medal: { level: medalLevel, name: medalName, color: medalColor },
             });
-            if (entry.live && !entry.live.webContents.isDestroyed()) {
+            if (entry.liveDmOn !== false && entry.live && !entry.live.webContents.isDestroyed()) {
               entry.live.webContents
-                .executeJavaScript(`window.__dm && window.__dm(${JSON.stringify({ text, color })})`)
+                .executeJavaScript(`window.__dm && window.__dm(${JSON.stringify({ text, color, mode, size, emojiUrl })})`)
                 .catch(() => {});
             }
           }
+        } else if (msg.cmd.startsWith('SUPER_CHAT_MESSAGE')) {
+          const d = msg.data || {};
+          sendToWin(entry.win, 'live-danmaku', {
+            type: 'sc',
+            id: d.id || Date.now(),
+            user: d.user_info?.uname || '',
+            uid: d.uid || 0,
+            face: d.user_info?.face || '',
+            price: Number(d.price) || 0,
+            text: String(d.message || ''),
+            bgColor: d.background_bottom_color || '#2a60b2',
+            headerColor: d.background_color_start || '#edf5ff',
+            time: Number(d.time) || 60,
+          });
+        } else if (msg.cmd === 'GUARD_BUY' || msg.cmd === 'USER_TOAST_MSG') {
+          const d = msg.data || {};
+          if (d.username || d.uname) {
+            sendToWin(entry.win, 'live-danmaku', {
+              type: 'guard',
+              user: d.username || d.uname || '',
+              roleName: d.gift_name || d.role_name || '大航海',
+              num: Number(d.num) || 1,
+              text: d.toast_msg || '',
+            });
+          }
+        } else if (msg.cmd === 'WATCHED_CHANGE') {
+          const d = msg.data || {};
+          sendToWin(entry.win, 'live-danmaku', {
+            type: 'watched',
+            num: Number(d.num) || 0,
+            text: d.text_large || d.text_small || '',
+          });
+        } else if (msg.cmd === 'ONLINE_RANK_COUNT') {
+          const d = msg.data || {};
+          sendToWin(entry.win, 'live-danmaku', {
+            type: 'onlineRank',
+            count: Number(d.count || d.online_count) || 0,
+          });
+        } else if (msg.cmd === 'LIKE_INFO_V3_UPDATE') {
+          const d = msg.data || {};
+          sendToWin(entry.win, 'live-danmaku', {
+            type: 'likeCount',
+            count: Number(d.click_count) || 0,
+          });
+        } else if (msg.cmd === 'ROOM_CHANGE') {
+          const d = msg.data || {};
+          sendToWin(entry.win, 'live-danmaku', {
+            type: 'roomChange',
+            title: d.title || '',
+            areaName: d.area_name || '',
+            parentAreaName: d.parent_area_name || '',
+          });
         } else if (msg.cmd.startsWith('INTERACT_WORD')) {
           const d = msg.data || {};
           if (d.uname) sendToWin(entry.win, 'live-danmaku', { type: 'enter', user: d.uname });
@@ -1017,7 +1125,16 @@ async function startLiveDanmaku(entry, roomId) {
       }
     });
     ws.addEventListener('error', () => {});
-    ws.addEventListener('close', () => { state.alive = false; });
+    ws.addEventListener('close', () => {
+      state.alive = false;
+      try { clearInterval(state.timer); } catch {}
+      if (!state.stopped && entry.liveDm === state && retry < 4) {
+        const delays = [2000, 4000, 8000, 12000];
+        state.retryTimer = setTimeout(() => {
+          if (!state.stopped && entry.liveDm === state) startLiveDanmaku(entry, roomId, retry + 1).catch(() => {});
+        }, delays[retry] || 12000);
+      }
+    });
     return { ok: true };
   } catch (err) {
     return { ok: false, message: String(err && err.message) };
@@ -1027,7 +1144,9 @@ async function startLiveDanmaku(entry, roomId) {
 function stopLiveDanmaku(entry) {
   const st = entry && entry.liveDm;
   if (!st) return;
+  st.stopped = true;
   try { clearInterval(st.timer); } catch {}
+  try { clearTimeout(st.retryTimer); } catch {}
   try { st.ws.close(); } catch {}
   entry.liveDm = null;
 }
@@ -1043,13 +1162,18 @@ ipcMain.on('live:danmaku:stop', (event) => {
   if (entry) stopLiveDanmaku(entry);
 });
 
-ipcMain.handle('live:danmaku:send', async (_e, { roomId, text }) => {
+ipcMain.handle('live:danmaku:send', async (_e, { roomId, text, color, mode }) => {
   const msg = String(text || '').trim();
   if (!msg) return { code: -1, message: '内容不能为空' };
   if (!roomId) return { code: -1, message: '缺少房间号' };
   return apiPost('/msg/send', {
-    roomid: roomId, msg, color: 16777215, fontsize: 25, mode: 1,
-    rnd: Math.floor(Date.now() / 1000), bubble: 0,
+    roomid: roomId,
+    msg,
+    color: Number(color) || 16777215,
+    fontsize: 25,
+    mode: Number(mode) || 1,
+    rnd: Math.floor(Date.now() / 1000),
+    bubble: 0,
   });
 });
 
@@ -1123,6 +1247,8 @@ function toggleWindowFullscreen(entry, on) {
       entry.fsPrevFull = false;
       entry.fsPrevMax = win.isMaximized();
       win.setFullScreen(true);
+    } else {
+      entry.fsPrevFull = true;
     }
     return;
   }
@@ -1166,9 +1292,12 @@ ipcMain.on('player:wheel', (event, dy) => {
     .catch(() => {});
 });
 
-ipcMain.on('live:show', (event, { rect, url }) => {
+ipcMain.on('live:show', (event, { rect, url, roomId }) => {
   const entry = entryFor(event);
   if (!entry || !rect || rect.width < 40 || !url) return;
+  if (roomId) entry.liveRoomId = roomId;
+  entry.liveActive = true;
+  if (entry.liveDmOn === undefined) entry.liveDmOn = settings.danmaku !== false;
   try {
     entry.player?.setVisible(false);
     entry.player?.webContents.setAudioMuted(true);
@@ -1180,6 +1309,7 @@ ipcMain.on('live:show', (event, { rect, url }) => {
         partition: PARTITION,
         contextIsolation: true,
         nodeIntegration: false,
+        backgroundThrottling: false,
         preload: path.join(__dirname, 'live-preload.js'),
         // 直播 HLS 分片来自 CDN 且页面为 file://，仅此视图关闭跨域限制
         webSecurity: false,
@@ -1196,7 +1326,15 @@ ipcMain.on('live:show', (event, { rect, url }) => {
   // 同一个流只更新位置，避免窗口尺寸变化导致直播页重载（会中断播放/丢弹幕）
   if (entry.liveUrl === url) return;
   entry.liveUrl = url;
-  const target = `${pathToFileURL(path.join(__dirname, 'renderer', 'live.html')).href}?url=${encodeURIComponent(url)}`;
+  const q = new URLSearchParams({
+    url,
+    dm: entry.liveDmOn ? '1' : '0',
+    vol: String(settings.volume ?? 1),
+    glassOpacity: String(settings.glassOpacity ?? 38),
+    reduceTrans: settings.reduceTransparency ? '1' : '0',
+    accent: String(settings.accent || 'pink'),
+  });
+  const target = `${pathToFileURL(path.join(__dirname, 'renderer', 'live.html')).href}?${q.toString()}`;
   entry.live.webContents.loadURL(target).catch(() => {});
 });
 
@@ -1255,20 +1393,170 @@ ipcMain.handle('live:qualities', async (_e, { roomId }) => {
   }
 });
 
+async function switchLiveQualityStream(entry, roomId, qn) {
+  const rid = roomId || (entry && entry.liveRoomId);
+  if (!rid) return { ok: false, message: '缺少房间号' };
+  const r = await apiFetch(`/xlive/web-room/v2/index/getRoomPlayInfo?room_id=${rid}&protocol=0,1&format=0,1,2&codec=0,1&qn=${qn}&platform=web&ptype=8`);
+  const { hls, flv } = liveStreamUrls(r && r.data);
+  const url = (await probeLiveUrl(hls)) || flv[0] || '';
+  if (!url) return { ok: false, message: '该清晰度暂不可用' };
+  if (entry) entry.liveUrl = url;
+  if (entry && entry.live && !entry.live.webContents.isDestroyed()) {
+    await entry.live.webContents.executeJavaScript(`window.__setSrc && window.__setSrc(${JSON.stringify(url)}, ${Number(qn)})`).catch(() => {});
+  }
+  return { ok: true, url, qn: Number(qn) };
+}
+
 ipcMain.handle('live:setQuality', async (event, { roomId, qn }) => {
   try {
-    const r = await apiFetch(`/xlive/web-room/v2/index/getRoomPlayInfo?room_id=${roomId}&protocol=0,1&format=0,1,2&codec=0,1&qn=${qn}&platform=web&ptype=8`);
-    const { hls, flv } = liveStreamUrls(r && r.data);
-    const url = (await probeLiveUrl(hls)) || flv[0] || '';
-    if (!url) return { ok: false, message: '该清晰度暂不可用' };
-    const entry = entryFor(event);
-    if (entry && entry.live && !entry.live.webContents.isDestroyed()) {
-      await entry.live.webContents.executeJavaScript(`window.__setSrc && window.__setSrc(${JSON.stringify(url)})`).catch(() => {});
-    }
-    return { ok: true, url };
+    return await switchLiveQualityStream(entryFor(event), roomId, qn);
   } catch (err) {
     return { ok: false, message: String(err && err.message) };
   }
+});
+
+ipcMain.on('live:cmd', (event, payload) => {
+  const entry = entryFor(event);
+  if (!entry || !payload) return;
+  const { cmd, value } = payload;
+  if (cmd === 'hide') {
+    try { entry.live?.setVisible(false); } catch {}
+    return;
+  }
+  if (cmd === 'show') {
+    if (entry.liveActive) {
+      try { entry.live?.setVisible(true); } catch {}
+    }
+    return;
+  }
+  const view = entry.live;
+  if (!view || view.webContents.isDestroyed()) return;
+  if (cmd === 'reload') {
+    view.webContents.executeJavaScript('window.__reload && window.__reload()').catch(() => {});
+  } else if (cmd === 'danmaku') {
+    entry.liveDmOn = !!value;
+    view.webContents.executeJavaScript(`window.__setDmOn && window.__setDmOn(${entry.liveDmOn ? 'true' : 'false'})`).catch(() => {});
+  } else if (cmd === 'dmStyle') {
+    view.webContents.executeJavaScript(`window.__setDmStyle && window.__setDmStyle(${JSON.stringify(value || {})})`).catch(() => {});
+  } else if (cmd === 'glass') {
+    view.webContents.executeJavaScript(`window.__setGlass && window.__setGlass(${JSON.stringify(value || {})})`).catch(() => {});
+  } else if (cmd === 'injectDm') {
+    view.webContents.executeJavaScript(`window.__dm && window.__dm(${JSON.stringify(value || {})})`).catch(() => {});
+  } else if (cmd === 'qualities') {
+    view.webContents.executeJavaScript(`window.__setQualities && window.__setQualities(${JSON.stringify(value || {})})`).catch(() => {});
+  }
+});
+
+ipcMain.handle('live:shot', async (event) => {
+  const entry = entryFor(event) || entryForView(event);
+  if (!entry || !entry.live || entry.live.webContents.isDestroyed()) {
+    return { ok: false, message: '直播画面未就绪' };
+  }
+  try {
+    const dataUrl = await entry.live.webContents.executeJavaScript(`(() => {
+      const v = document.querySelector('video');
+      if (!v || !v.videoWidth) return '';
+      const c = document.createElement('canvas');
+      c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      try { return c.toDataURL('image/png'); } catch { return ''; }
+    })()`).catch(() => '');
+    let buf = null;
+    if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
+      buf = Buffer.from(dataUrl.split(',')[1], 'base64');
+    } else {
+      const img = await entry.live.webContents.capturePage();
+      buf = img.toPNG();
+    }
+    const target = uniquePath(getDownloadDir(), `bili_live_${Date.now()}.png`);
+    fs.writeFileSync(target, buf);
+    notifyDownload({ state: 'done', name: path.basename(target), path: target, received: buf.length, total: buf.length });
+    return { ok: true, path: target };
+  } catch (err) {
+    return { ok: false, message: String(err && err.message) };
+  }
+});
+
+ipcMain.handle('live:like', async (_e, { roomId, anchorId, clickTime = 1 }) => {
+  try {
+    const ses = session.fromPartition(PARTITION);
+    const uidCookie = await ses.cookies.get({ name: 'DedeUserID' }).catch(() => null);
+    const csrfCookie = await ses.cookies.get({ name: 'bili_jct' }).catch(() => null);
+    const uid = (uidCookie && uidCookie[0] && uidCookie[0].value) || '';
+    const csrf = (csrfCookie && csrfCookie[0] && csrfCookie[0].value) || '';
+    if (!uid || !csrf) return { code: -101, message: '未登录' };
+    return apiPost('/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3', {
+      room_id: String(roomId),
+      anchor_id: String(anchorId || ''),
+      uid: String(uid),
+      click_time: String(Math.max(1, Number(clickTime) || 1)),
+      csrf_token: csrf,
+    });
+  } catch (err) {
+    return { code: -1, message: String(err && err.message) };
+  }
+});
+
+ipcMain.on('live:toggle-wide', (event) => {
+  const entry = entryForView(event) || entryFor(event);
+  if (entry) sendToWin(entry.win, 'live-widescreen');
+});
+
+ipcMain.on('live:danmaku-on', (event, on) => {
+  const entry = entryForView(event) || entryFor(event);
+  if (!entry) return;
+  entry.liveDmOn = !!on;
+  sendToWin(entry.win, 'live-danmaku-on', !!on);
+});
+
+ipcMain.on('live:volume-change', (event, vol) => {
+  const entry = entryForView(event) || entryFor(event);
+  if (!entry) return;
+  const v = Math.max(0, Math.min(1, Number(vol) || 0));
+  settings.volume = v;
+  saveSettings(settings);
+  sendToWin(entry.win, 'live-volume', v);
+});
+
+ipcMain.on('live:quality-view', async (event, qn) => {
+  const entry = entryForView(event) || entryFor(event);
+  if (!entry) return;
+  try {
+    const res = await switchLiveQualityStream(entry, entry.liveRoomId, qn);
+    if (res && res.ok) sendToWin(entry.win, 'live-quality', { qn: Number(qn) });
+  } catch {}
+});
+
+ipcMain.handle('live:send-dm-view', async (event, payload) => {
+  const entry = entryForView(event) || entryFor(event);
+  const roomId = (payload && payload.roomId) || (entry && entry.liveRoomId);
+  const text = String((payload && payload.text) || '').trim();
+  if (!text) return { code: -1, message: '内容不能为空' };
+  if (!roomId) return { code: -1, message: '缺少房间号' };
+  const color = Number(payload && payload.color) || 16777215;
+  const mode = Number(payload && payload.mode) || 1;
+  const res = await apiPost('/msg/send', {
+    roomid: roomId,
+    msg: text,
+    color,
+    fontsize: 25,
+    mode,
+    rnd: Math.floor(Date.now() / 1000),
+    bubble: 0,
+  });
+  if (res && res.code === 0 && entry) {
+    sendToWin(entry.win, 'live-danmaku', {
+      type: 'danmaku',
+      user: '我',
+      text,
+      color,
+      mode,
+      level: 0,
+      medal: {},
+      localEcho: true,
+    });
+  }
+  return res;
 });
 
 ipcMain.handle('live:volume', async (event, { volume, muted }) => {
@@ -1292,9 +1580,16 @@ ipcMain.on('live:exit-fs', (event) => {
   if (entry) setLiveFullscreen(entry, false);
 });
 
+ipcMain.on('live:toggle-fs', (event) => {
+  const entry = entryForView(event) || entryFor(event);
+  if (entry) setLiveFullscreen(entry, !entry.liveFs);
+});
+
 ipcMain.on('live:hide', (event) => {
   const entry = entryFor(event);
   if (!entry) return;
+  entry.liveActive = false;
+  entry.liveUrl = '';
   stopLiveDanmaku(entry);
   try {
     entry.live?.setVisible(false);
@@ -1627,9 +1922,86 @@ ipcMain.handle('image:upload', async (event, { biz }) => {
   }
 });
 
-ipcMain.handle('article:like', async (_e, { id }) => {
+function extractBalancedJsonAfter(text, marker) {
+  const idx = text.indexOf(marker);
+  if (idx < 0) return null;
+  let start = text.indexOf('{', idx + marker.length);
+  if (start < 0) return null;
+  let depth = 0;
+  let inStr = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (escaped) { escaped = false; continue; }
+      if (ch === '\\') { escaped = true; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try { return JSON.parse(text.slice(start, i + 1)); } catch { return null; }
+      }
+    }
+  }
+  return null;
+}
+
+ipcMain.handle('article:like', async (_e, { id, like = true }) => {
   if (!id) return { code: -1, message: '缺少参数' };
-  return apiPost('/x/article/like', { type: 'like', id });
+  return apiPost('/x/article/like', { type: like ? 1 : 2, id: String(id) });
+});
+
+ipcMain.handle('article:fav', async (_e, { id, fav = true }) => {
+  if (!id) return { code: -1, message: '缺少参数' };
+  return apiPost(fav ? '/x/article/favorites/add' : '/x/article/favorites/del', { id: String(id) });
+});
+
+ipcMain.handle('article:coin', async (_e, { id, upid, multiply = 1 }) => {
+  if (!id || !upid) return { code: -1, message: '缺少参数' };
+  return apiPost('/x/web-interface/coin/add', {
+    aid: String(id),
+    multiply: Number(multiply) === 2 ? 2 : 1,
+    upid: String(upid),
+    avtype: 2,
+  });
+});
+
+ipcMain.handle('article:fetch', async (_e, { cv, opusId } = {}) => {
+  try {
+    const cvStr = String(cv || '').replace(/\D/g, '');
+    const opusStr = String(opusId || '').replace(/\D/g, '');
+    if (!cvStr && !opusStr) return { ok: false, message: '缺少参数' };
+    const targetUrl = (!cvStr && opusStr)
+      ? `https://www.bilibili.com/opus/${opusStr}`
+      : `https://www.bilibili.com/read/cv${cvStr}`;
+    const ses = session.fromPartition(PARTITION);
+    const res = await ses.fetch(targetUrl, {
+      headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.bilibili.com/' },
+    });
+    const html = await res.text();
+    const st = extractBalancedJsonAfter(html, 'window.__INITIAL_STATE__=')
+      || extractBalancedJsonAfter(html, 'window.__INITIAL_STATE__ =');
+    const finalUrl = String((res && res.url) || targetUrl);
+    if (st && st.detail) {
+      const resolvedOpusId = (finalUrl.match(/\/opus\/(\d+)/) || [])[1] || opusStr || '';
+      return { ok: true, kind: 'opus', opusId: resolvedOpusId, detail: st.detail };
+    }
+    if (st && st.readInfo) {
+      return { ok: true, kind: 'cv', cv: cvStr, readInfo: st.readInfo };
+    }
+    const holderMatch = html.match(/<div[^>]+id=["']read-article-holder["'][^>]*>([\s\S]*?)<\/div>\s*(?:<div class=["']article-footer|<script)/i)
+      || html.match(/<div[^>]+class=["'][^"']*article-holder[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+    if (holderMatch && holderMatch[1]) {
+      return { ok: true, kind: 'html', html: holderMatch[1] };
+    }
+    return { ok: false, message: '未解析到专栏正文' };
+  } catch (err) {
+    return { ok: false, message: String(err && err.message) };
+  }
 });
 
 ipcMain.handle('clipboard:write', (_e, text) => {
@@ -1906,14 +2278,43 @@ ipcMain.handle('settings:set', (_e, patch) => {
   return settings;
 });
 
+function buildPlayerUrl(resolved, { startAt, cid, epId, hasNext }) {
+  const q = new URLSearchParams({
+    src: resolved.url || '',
+    asrc: resolved.audioUrl || '',
+    start: String(Math.floor(startAt || 0)),
+    cid: String(cid || ''),
+    ep: String(epId || ''),
+    vol: String(Math.max(0, Math.min(1, Number(settings.volume ?? 1)))),
+    rate: String(Math.max(0.25, Math.min(4, Number(settings.rate ?? 1)))),
+    autoplay: settings.autoplay === false ? '0' : '1',
+    dmOn: settings.danmaku === false ? '0' : '1',
+    dmOpacity: String(Number(settings.danmakuOpacity ?? 1)),
+    dmSize: String(Number(settings.danmakuSize ?? 20)),
+    dmSpeed: String(Number(settings.danmakuSpeed ?? 1)),
+    dmArea: String(Number(settings.danmakuArea ?? 0.5)),
+    dmScroll: settings.dmScroll === false ? '0' : '1',
+    dmFixed: settings.dmFixed === false ? '0' : '1',
+    dmColor: settings.dmColor === false ? '0' : '1',
+    dmScale: settings.dmScale === false ? '0' : '1',
+    dmSafe: settings.dmSafe === false ? '0' : '1',
+    dmSmart: settings.dmSmart ? '1' : '0',
+    dmWords: String(settings.dmWords || ''),
+    glassOpacity: String(Number(settings.glassOpacity ?? 38)),
+    reduceTransparency: settings.reduceTransparency ? '1' : '0',
+    accent: String(settings.accent || 'pink'),
+    hasNext: hasNext ? '1' : '0',
+  });
+  return `${pathToFileURL(path.join(__dirname, 'renderer', 'player.html')).href}?${q.toString()}`;
+}
+
 ipcMain.on('player:show', async (event, payload) => {
   const entry = entryFor(event);
-  const { rect, bvid, cid, episodeId, startAt, qn } = payload || {};
+  const { rect, bvid, cid, episodeId, startAt, qn, hasNext } = payload || {};
   if (!entry || !rect || rect.width < 40 || !(bvid || episodeId)) return;
   try { entry.web?.setVisible(false); entry.live?.setVisible(false); } catch {}
 
-  // 兜底：renderer 有些入口（例如关掉设置面板后重新贴回播放器）只带 bvid，
-  // 少了 cid 时 playurl 会被判成参数错误（code -400「请求错误」），这里补查一次
+  // 兜底：renderer 有些入口少了 cid 时补查一次
   let useCid = cid;
   if (!useCid && bvid && !episodeId) {
     const info = await apiFetch(`/x/web-interface/view?bvid=${bvid}`).catch(() => null);
@@ -1927,8 +2328,9 @@ ipcMain.on('player:show', async (event, payload) => {
     return;
   }
   entry.playerError = null;
+  entry.playerActive = true;
   entry.playerMeta = {
-    bvid, cid: useCid, epId: episodeId, quality: resolved.quality, formats: resolved.formats,
+    bvid, cid: useCid, epId: episodeId, quality: resolved.quality, formats: resolved.formats, hasNext: !!hasNext,
   };
 
   const view = ensurePlayer(entry);
@@ -1939,20 +2341,13 @@ ipcMain.on('player:show', async (event, payload) => {
   view.setVisible(true);
   view.webContents.setAudioMuted(false);
 
-  const dmParams =
-    `&vol=${Math.max(0, Math.min(1, Number(settings.volume ?? 1)))}` +
-    `&dmOpacity=${Number(settings.danmakuOpacity ?? 1)}` +
-    `&dmSize=${Number(settings.danmakuSize ?? 20)}` +
-    `&dmSpeed=${Number(settings.danmakuSpeed ?? 1)}` +
-    `&dmArea=${Number(settings.danmakuArea ?? 0.5)}` +
-    `&dmOn=${settings.danmaku ? 1 : 0}`;
-  const localUrl = `${pathToFileURL(path.join(__dirname, 'renderer', 'player.html')).href}` +
-    `?src=${encodeURIComponent(resolved.url)}` +
-    `&asrc=${encodeURIComponent(resolved.audioUrl || '')}` +
-    `&start=${Math.floor(startAt || 0)}` +
-    `&cid=${useCid || ''}` +
-    `&ep=${episodeId || ''}` + dmParams;
+  const localUrl = buildPlayerUrl(resolved, { startAt, cid: useCid, epId: episodeId, hasNext });
   await view.webContents.loadURL(localUrl).catch(() => {});
+  if (!view.webContents.isDestroyed()) {
+    view.webContents.executeJavaScript(
+      `window.__setFormats && window.__setFormats(${JSON.stringify(resolved.formats || [])}, ${Number(resolved.quality) || 0}); window.__kickAutoplay && window.__kickAutoplay();`
+    ).catch(() => {});
+  }
   sendToWin(entry.win, 'player-ready', { quality: resolved.quality, formats: resolved.formats });
 
   // 注入弹幕
@@ -2127,8 +2522,7 @@ ipcMain.handle('player:formats', (event) => {
   return { quality: entry.playerMeta.quality, formats: entry.playerMeta.formats || [] };
 });
 
-ipcMain.on('player:quality', async (event, { qn, startAt }) => {
-  const entry = entryFor(event);
+async function switchPlayerQuality(entry, qn, startAt) {
   if (!entry || !entry.playerMeta) return;
   const meta = entry.playerMeta;
   const resolved = await resolvePlayUrl({
@@ -2139,29 +2533,56 @@ ipcMain.on('player:quality', async (event, { qn, startAt }) => {
     return;
   }
   entry.playerMeta.quality = resolved.quality;
+  entry.playerMeta.formats = resolved.formats;
   const view = ensurePlayer(entry);
-  const localUrl = `${pathToFileURL(path.join(__dirname, 'renderer', 'player.html')).href}` +
-    `?src=${encodeURIComponent(resolved.url)}` +
-    `&asrc=${encodeURIComponent(resolved.audioUrl || '')}` +
-    `&start=${Math.floor(startAt || 0)}` +
-    `&cid=${meta.cid || ''}` +
-    `&ep=${meta.epId || ''}` +
-    `&vol=${Math.max(0, Math.min(1, Number(settings.volume ?? 1)))}` +
-    `&dmOpacity=${Number(settings.danmakuOpacity ?? 1)}` +
-    `&dmSize=${Number(settings.danmakuSize ?? 20)}` +
-    `&dmSpeed=${Number(settings.danmakuSpeed ?? 1)}` +
-    `&dmArea=${Number(settings.danmakuArea ?? 0.5)}` +
-    `&dmOn=${settings.danmaku ? 1 : 0}`;
-  await view.webContents.loadURL(localUrl).catch(() => {});
-  sendToWin(entry.win, 'player-ready', { quality: resolved.quality, formats: resolved.formats });
-  if (meta.cid) {
-    fetchDanmaku(meta.cid).then((dm) => {
-      if (!dm || !dm.list || !dm.list.length || view.webContents.isDestroyed()) return;
+  let switched = false;
+  try {
+    if (!view.webContents.isDestroyed()) {
+      const curTime = startAt != null
+        ? Number(startAt) || 0
+        : await view.webContents.executeJavaScript('(document.querySelector("video")||{}).currentTime || 0').catch(() => 0);
+      switched = await view.webContents.executeJavaScript(
+        `window.__switchStream && window.__switchStream(${JSON.stringify({
+          url: resolved.url,
+          audioUrl: resolved.audioUrl || '',
+          startAt: curTime,
+          quality: resolved.quality,
+          formats: resolved.formats,
+        })})`
+      ).catch(() => false);
+    }
+  } catch {}
+
+  if (!switched) {
+    const localUrl = buildPlayerUrl(resolved, {
+      startAt: startAt || 0, cid: meta.cid, epId: meta.epId, hasNext: meta.hasNext,
+    });
+    await view.webContents.loadURL(localUrl).catch(() => {});
+    if (!view.webContents.isDestroyed()) {
       view.webContents.executeJavaScript(
-        `window.__setDanmaku && window.__setDanmaku(${JSON.stringify(dm.list)})`
+        `window.__setFormats && window.__setFormats(${JSON.stringify(resolved.formats || [])}, ${Number(resolved.quality) || 0})`
       ).catch(() => {});
-    }).catch(() => {});
+    }
+    if (meta.cid) {
+      fetchDanmaku(meta.cid).then((dm) => {
+        if (!dm || !dm.list || !dm.list.length || view.webContents.isDestroyed()) return;
+        view.webContents.executeJavaScript(
+          `window.__setDanmaku && window.__setDanmaku(${JSON.stringify(dm.list)})`
+        ).catch(() => {});
+      }).catch(() => {});
+    }
   }
+  sendToWin(entry.win, 'player-ready', { quality: resolved.quality, formats: resolved.formats });
+}
+
+ipcMain.on('player:quality', async (event, { qn, startAt }) => {
+  const entry = entryFor(event);
+  await switchPlayerQuality(entry, qn, startAt);
+});
+
+ipcMain.on('player:quality-view', async (event, { qn }) => {
+  const entry = entryForView(event) || entryFor(event);
+  await switchPlayerQuality(entry, qn, null);
 });
 
 // 发弹幕（视频）：走 B 站 dm/post 接口，进度用毫秒
@@ -2179,12 +2600,32 @@ ipcMain.handle('danmaku:send', async (event, payload) => {
     msg: text,
     progress: Math.max(0, Math.round(Number(payload.progress) || 0)),
     color: Number(payload.color) || 16777215,
-    fontsize: 25,
+    fontsize: Number(payload.fontsize) || 25,
     pool: 0,
     mode: Number(payload.mode) || 1,
     plat: 1,
   });
   return r || { code: -1, message: '发送失败' };
+});
+
+// 播放器内事件同步给外壳
+ipcMain.on('player:ended', (event) => {
+  const entry = entryForView(event) || entryFor(event);
+  if (entry && entry.win) sendToWin(entry.win, 'player-ended', true);
+});
+ipcMain.on('player:next', (event) => {
+  const entry = entryForView(event) || entryFor(event);
+  if (entry && entry.win) sendToWin(entry.win, 'player-next', true);
+});
+ipcMain.on('player:widescreen', (event) => {
+  const entry = entryForView(event) || entryFor(event);
+  if (entry && entry.win) sendToWin(entry.win, 'player-widescreen', true);
+});
+ipcMain.on('player:danmaku-on', (event, on) => {
+  settings.danmaku = !!on;
+  saveSettings();
+  const entry = entryForView(event) || entryFor(event);
+  if (entry && entry.win) sendToWin(entry.win, 'player-danmaku-on', !!on);
 });
 
 // 播放器内面板（弹幕设置 / 倍速 / 发弹幕）：面板在播放器视图里，才不会被原生层挡住
@@ -2254,9 +2695,11 @@ ipcMain.on('player:resize', (event, rect) => {
 ipcMain.on('player:hide', (event) => {
   const entry = entryFor(event);
   if (!entry) return;
+  entry.playerActive = false;
   try {
     entry.player?.setVisible(false);
     entry.player?.webContents.setAudioMuted(true);
+    entry.player?.webContents.executeJavaScript('document.querySelectorAll("video, audio").forEach(m=>m.pause())').catch(() => {});
   } catch {}
 });
 
@@ -2295,6 +2738,7 @@ ipcMain.on('aux:hide', (event) => {
   } catch {}
   try { entry.web?.setVisible(false); } catch {}
   try {
+    entry.liveActive = false;
     entry.live?.setVisible(false);
     entry.live?.webContents.executeJavaScript('document.querySelectorAll("video").forEach(v=>v.pause())').catch(() => {});
   } catch {}
@@ -2340,6 +2784,12 @@ function pushWindowState(win) {
 ipcMain.on('win-control', (event, cmd) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || win.isDestroyed()) return;
+  if (cmd === 'immersive-on' || cmd === 'immersive-off') {
+    if (isMac && typeof win.setWindowButtonVisibility === 'function' && !win.isFullScreen()) {
+      win.setWindowButtonVisibility(cmd !== 'immersive-on');
+    }
+    return;
+  }
   if (cmd === 'minimize') win.minimize();
   else if (cmd === 'maximize') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
   else if (cmd === 'fullscreen') win.setFullScreen(!win.isFullScreen());
@@ -2401,12 +2851,14 @@ async function fetchJsonNoCache(url) {
 
 function pickUpdateAsset(data) {
   const platforms = (data && data.platforms) || {};
-  const a = platforms['win32-x64'] || platforms.win64 || platforms.windows || data || {};
+  const a = isMac
+    ? (platforms['darwin-arm64'] || platforms.macos || platforms.darwin || data || {})
+    : (platforms['win32-x64'] || platforms.win64 || platforms.windows || data || {});
   return {
     url: String(a.url || a.installer || ''),
     sha256: String(a.sha256 || ''),
     size: Number(a.size) || 0,
-    portableUrl: String(a.portableUrl || (data && data.portableUrl) || ''),
+    portableUrl: String(a.portableUrl || (!isMac && data && data.portableUrl) || ''),
   };
 }
 
@@ -2429,9 +2881,24 @@ async function checkUpdate({ force = false } = {}) {
         url: String(a.browser_download_url || ''),
         size: Number(a.size) || 0,
       }));
-      const mac = assets.find((a) => /\.(zip|dmg)$/i.test(a.name) && /(mac|arm64|darwin)/i.test(a.name))
-        || assets.find((a) => /\.(zip|dmg)$/i.test(a.name))
-        || assets[0];
+      let assetPayload = { url: '', sha256: '', size: 0 };
+      if (isWin) {
+        const primary = assets.find((a) => /setup.*\.exe$/i.test(a.name))
+          || assets.find((a) => /\.exe$/i.test(a.name) && !/portable/i.test(a.name))
+          || assets.find((a) => /\.exe$/i.test(a.name))
+          || assets.find((a) => /\.zip$/i.test(a.name) && /(win|win32|win64)/i.test(a.name))
+          || assets[0];
+        const portable = assets.find((a) => /portable.*\.exe$/i.test(a.name));
+        assetPayload = primary
+          ? { url: primary.url, size: primary.size, sha256: '', portableUrl: portable ? portable.url : '' }
+          : { url: '', sha256: '', size: 0, portableUrl: '' };
+      } else {
+        const mac = assets.find((a) => /\.dmg$/i.test(a.name) && /(mac|arm64|darwin)/i.test(a.name))
+          || assets.find((a) => /\.zip$/i.test(a.name) && /(mac|arm64|darwin)/i.test(a.name))
+          || assets.find((a) => /\.(dmg|zip)$/i.test(a.name))
+          || assets[0];
+        assetPayload = mac ? { url: mac.url, size: mac.size, sha256: '' } : { url: '', sha256: '', size: 0 };
+      }
       settings.lastUpdateCheck = Date.now();
       saveSettings();
       return {
@@ -2443,7 +2910,7 @@ async function checkUpdate({ force = false } = {}) {
         skipped: !force && settings.updateSkipped === latest,
         notes: String(data.body || ''),
         publishedAt: String(data.published_at || ''),
-        asset: mac ? { url: mac.url, size: mac.size, sha256: '' } : { url: '', sha256: '', size: 0 },
+        asset: assetPayload,
       };
     }
 
@@ -2491,7 +2958,7 @@ ipcMain.handle('update:download', async (event, asset) => {
     const total = Number(res.headers.get('content-length')) || Number(asset.size) || 0;
     const dir = path.join(app.getPath('temp'), 'BiliFound-update');
     fs.mkdirSync(dir, { recursive: true });
-    let base = 'BiliFound-update.exe';
+    let base = isWin ? 'BiliFound-update.exe' : 'BiliFound-update.dmg';
     try {
       base = decodeURIComponent(path.basename(new URL(url).pathname)) || base;
     } catch {}

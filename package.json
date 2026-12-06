@@ -1,7 +1,7 @@
 {
   "name": "bilifound",
   "productName": "BiliFound",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "原生界面 · 液态玻璃的 Bilibili 桌面客户端（Windows / macOS）",
   "main": "main.js",
   "author": "styzn",
@@ -11,7 +11,7 @@
     "icon": "python tools/make_icon.py",
     "probe": "electron tools/probe-main.js",
     "dist": "node tools/build-win.js --zip",
-    "dist:mac": "bash tools/make-icns.sh build/icon-1024.png && npx electron-packager . BiliFound --platform=darwin --arch=arm64 --icon=build/icon.icns --app-bundle-id=com.styzn.bilifound --overwrite --ignore=\"^/build\" --ignore=\"^/tools\" --ignore=\"/node_modules/electron/dist\"",
+    "dist:mac": "bash tools/make-icns.sh build/icon-1024.png && npx electron-packager . BiliFound --platform=darwin --arch=arm64 --icon=build/icon.icns --app-bundle-id=com.styzn.bilifound --app-version=1.0.4 --overwrite --no-prune --ignore=\"^/build\" --ignore=\"^/tools\" --ignore=\"^/preview\" --ignore=\"^/docs\" --ignore=\"^/\\.github\" --ignore=\"^/dist\" --ignore=\"^/dist-installer\" --ignore=\"^/BiliFound-darwin-arm64\" --ignore=\"\\.command$\" --ignore=\"^/node_modules/(?!hls\\.js($|/))\"",
     "setup": "electron-builder --win --x64 --config electron-builder.yml",
     "release": "node tools/build-win.js --zip && electron-builder --win --x64 --config electron-builder.yml"
   },

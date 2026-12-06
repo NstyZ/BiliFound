@@ -9,4 +9,9 @@ contextBridge.exposeInMainWorld('playerBridge', {
   sendDanmaku: (payload) => ipcRenderer.invoke('danmaku:send', payload),
   dmConfig: (cfg) => ipcRenderer.send('player:dm-config', cfg),
   rate: (v) => ipcRenderer.send('player:rate', v),
+  setQuality: (qn) => ipcRenderer.send('player:quality-view', { qn }),
+  ended: () => ipcRenderer.send('player:ended'),
+  next: () => ipcRenderer.send('player:next'),
+  toggleWide: () => ipcRenderer.send('player:widescreen'),
+  danmakuOn: (on) => ipcRenderer.send('player:danmaku-on', !!on),
 });

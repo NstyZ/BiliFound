@@ -11,7 +11,7 @@
 <img alt="platform" src="https://img.shields.io/badge/Windows_10_1809%2B_%2F_11-x64-0078D4?logo=windows&logoColor=white" />
 <img alt="macos" src="https://img.shields.io/badge/macOS-Apple_Silicon-000000?logo=apple&logoColor=white" />
 <img alt="electron" src="https://img.shields.io/badge/Electron-38.8.6-47848F?logo=electron&logoColor=white" />
-<img alt="version" src="https://img.shields.io/badge/version-1.0.3-fb7299" />
+<img alt="version" src="https://img.shields.io/badge/version-1.0.4-fb7299" />
 <img alt="use" src="https://img.shields.io/badge/use-仅供学习交流-lightgrey" />
 
 </div>
@@ -32,12 +32,20 @@
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/home.png" alt="首页" /><br /><sub><b>首页</b> · 顶部大轮播 + 侧卡 + 自适应网格</sub></td>
-<td width="50%"><img src="docs/screenshots/search.png" alt="搜索面板" /><br /><sub><b>搜索</b> · 历史 + 热搜 + 联想词高亮</sub></td>
+<td width="50%"><img src="preview/home.png" alt="首页" /><br /><sub><b>首页</b> · 顶部大轮播 + 侧卡 + 自适应网格 + 流动侧边栏</sub></td>
+<td width="50%"><img src="preview/video.png" alt="视频播放页" /><br /><sub><b>视频播放页</b> · 悬浮液态玻璃 HUD + 在线/弹幕元数据 + 网页版操作栏</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/live.png" alt="直播" /><br /><sub><b>直播</b> · 左播放器 + 右侧弹幕栏（等级 / 粉丝牌 / 舰队）</sub></td>
-<td width="50%"><img src="docs/screenshots/styles.png" alt="设计风格" /><br /><sub><b>设计风格</b> · 经典 / 杂志 / 极简 / 米纸 / 霓虹</sub></td>
+<td width="50%"><img src="preview/dynamic.png" alt="动态" /><br /><sub><b>动态</b> · 全类型动态卡片 + 按 UP 筛选 + 直播侧栏</sub></td>
+<td width="50%"><img src="preview/live-room.png" alt="直播间" /><br /><sub><b>直播间</b> · 主播头卡 + 同分区切换 + 悬浮 HUD + 右侧三栏弹幕</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="preview/columns.png" alt="专栏广场" /><br /><sub><b>专栏广场</b> · 分区筛选 + 排行榜 + cv / Opus 直达</sub></td>
+<td width="50%"><img src="preview/article.png" alt="专栏阅读器" /><br /><sub><b>专栏阅读器</b> · 双模富文本 + 阅读进度 + 目录大纲 + 护眼米纸</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="preview/live.png" alt="直播广场" /><br /><sub><b>直播广场</b> · 关注开播横条 + 9 大分区 + 房间号直达</sub></td>
+<td width="50%"><img src="preview/settings.png" alt="液态玻璃设置" /><br /><sub><b>Liquid Glass v4</b> · 玻璃质感光谱（0%–100%）+ 5 套设计风格</sub></td>
 </tr>
 </table>
 
@@ -45,15 +53,15 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| **首页** | 顶部大轮播（5 张自动切换）+ 侧卡 + 统一网格；列数随窗口自适应（小窗 4 列、全屏 5 列）；右上角「换一批」重新拉推荐 |
-| **视频页** | 自建播放器：DASH 双流、清晰度切换、弹幕浮层、**自选倍速（0.5×–3×）**、**长按 ← / → 3 倍速**、**发弹幕**、**弹幕设置面板**（类型过滤 / 随屏缩放 / 防挡字幕 / 屏蔽词 / 区域·透明度·字号·速度，浮层叠在画面上）、CC 字幕、倍速、截图、画中画、播放器全屏、**全局音量记忆**；分 P 选集、相关推荐、评论/弹幕双 Tab、一键三连、投币、收藏、下载、进度记忆（5 秒一存，自动续播） |
-| **直播** | 左播放器 + 右侧弹幕栏；弹幕带用户等级、粉丝牌、舰队徽章；**可发弹幕**、点赞、表情、按关键词/等级屏蔽；多 CDN 探测取流、画质切换、全屏 |
-| **关注直播** | 动态页左栏显示关注中正在直播的主播（真实总数），「全部 ›」进入完整列表页，无限翻页 |
+| **首页** | 顶部大轮播（5 张自动切换）+ 侧卡 + 统一网格；列数随窗口自适应（小窗 4 列、全屏 5 列）；右上角「换一批」重新拉推荐，切页不重拉 |
+| **视频页** | 独立 `WebContentsView` 自建播放器：点开即播、DASH 双流、网页版一体化悬浮 HUD（P 列表热切清晰度 / `0.5×–3.0×` 倍速 / 单曲循环 / 宽屏 / 画中画 / 连播下一集 / 窄窗自适应音量浮层）、6000 条弹幕引擎与 `60` 段高能曲线、长按 ← / → 3 倍速、全屏光标静止 `2.5s` 自动收起控制栏；网页版双栏详情 + 在线人数/弹幕数元数据 + 一键三连（长按蓄力）操作栏 |
+| **直播** | 直播广场（关注主播横条 + 分区 + 房间直达）+ 直播间（主播头卡 + 同分区推荐 + 悬浮 HUD 播放器 + `2.5s` 全屏自动隐藏 + 互动弹幕 / 高能榜 / 公告三栏 + 真实点赞 + 表情包 + 智能锁底） |
+| **专栏** | 专栏广场（9 大分区 / 排序 / 排行榜 / `cv` 与 Opus 直达）+ 双模文章阅读器（兼容传统 HTML 与新版 Opus 段落树、阅读进度条、字号/衬线/宽度/米纸模式、自动目录大纲、文集连读、点赞/投币/收藏与原生评论区） |
 | **搜索** | 点开即「搜索历史 + bilibili 热搜」，输入即联想、命中词标红，↑↓ 选择 / Enter 搜索 |
 | **动态** | 全类型卡片（图文/转发/视频/番剧/专栏/直播/音乐/合集）、按 UP 筛选、动态详情 + 评论、发布/转发/删除 |
-| **其它** | 热门 / 排行榜 / 番剧影视 / 评论（含表情与配图）/ 私信 / 专栏 / UP 主页 / 收藏 / 历史 / 稍后再看 / 关注粉丝 / 消息中心 |
-| **外观** | 液态玻璃 + 极光背景；浅色/深色/跟随系统、强调色、模糊强度、信息密度、颗粒、自定义背景；5 种设计风格预设；侧边栏折叠、沉浸模式、命令面板 |
-| **设置** | **默认画质**（视频不支持时自动用它能提供的最高画质）、弹幕外观、下载目录、**默认更新源指向本项目 GitHub 仓库** |
+| **其它** | 热门 / 排行榜 / 番剧影视 / 评论（含置顶、`UP` / `Lv` / IP 属地与楼中楼）/ 私信 / UP 主主页 / 收藏 / 历史 / 稍后再看 / 关注粉丝 / 消息中心 |
+| **外观** | Liquid Glass v4 折射边缘透镜 + 光谱连续调节（`0%–100%`）+ 降低透明度 + 极光背景 + 5 套设计风格；侧边栏液态玻璃流动选中囊 & 光标跟随透镜；折叠/沉浸模式与命令面板 |
+| **设置** | 默认画质（自动降级最高可用）、弹幕外观与屏蔽词、下载目录、默认从 GitHub Releases 按当前平台检查并下载更新 |
 
 ## 下载
 
@@ -63,16 +71,16 @@
 
 | 文件 | 适合 |
 | --- | --- |
-| `BiliFound-1.0.0-Setup-x64.exe` | **长期使用**：安装版，自动建桌面/开始菜单快捷方式，带卸载程序 |
-| `BiliFound-1.0.0-Portable-x64.exe` | **发给别人 / U 盘**：单文件双击即用，不写注册表、不留快捷方式 |
-| `BiliFound-1.0.0-win32-x64.zip` | **绿色目录**：解压即用，想直接看程序文件时用 |
+| `BiliFound-1.0.4-Setup-x64.exe` | **长期使用**：安装版，自动建桌面/开始菜单快捷方式，带卸载程序 |
+| `BiliFound-1.0.4-Portable-x64.exe` | **发给别人 / U 盘**：单文件双击即用，不写注册表、不留快捷方式 |
+| `BiliFound-1.0.4-win32-x64.zip` | **绿色目录**：解压即用，想直接看程序文件时用 |
 
 ### macOS（Apple Silicon / M 系列）
 
 | 文件 | 适合 |
 | --- | --- |
-| `BiliFound-1.0.3-arm64.dmg` | **推荐**：打开 dmg，把 `BiliFound.app` 拖进 Applications |
-| `BiliFound-1.0.3-arm64.zip` | **免安装**：解压后把 `BiliFound.app` 拖进「应用程序」或任意目录 |
+| `BiliFound-1.0.4-arm64.dmg` | **推荐**：打开 dmg，把 `BiliFound.app` 拖进 Applications |
+| `BiliFound-1.0.4-arm64.zip` | **免安装**：解压后把 `BiliFound.app` 拖进「应用程序」或任意目录 |
 
 > macOS 版为 **arm64 原生构建**，Apple Silicon（M 系列）机型可直接运行；不支持 Intel Mac。
 > 未签名、未公证，首次打开请**右键 →「打开」**；若仍被拦下，在终端执行：
@@ -136,20 +144,20 @@ macOS 用 `electron-packager` 直接产出 `.app`，再压缩成 zip：
 # 1) 生成 .icns（仓库只带 1024 PNG；需要 macOS 自带的 sips / iconutil）
 bash tools/make-icns.sh build/icon-1024.png
 
-# 2) 打包 .app
+# 2) 打包 .app（也可直接运行 npm run dist:mac）
 npx electron-packager . BiliFound \
   --platform=darwin --arch=arm64 \
   --icon=build/icon.icns \
   --app-bundle-id=com.styzn.bilifound \
-  --app-version=1.0.0 \
+  --app-version=1.0.4 \
   --overwrite \
-  --ignore="^/build" --ignore="^/tools" \
+  --ignore="^/build" --ignore="^/tools" --ignore="^/preview" --ignore="^/docs" \
   --ignore="/node_modules/electron/dist"
 
 # 3) 压缩为发布资产
 ditto -c -k --sequesterRsrc --keepParent \
   BiliFound-darwin-arm64/BiliFound.app \
-  BiliFound-1.0.3-arm64.zip
+  dist/BiliFound-1.0.4-arm64.zip
 ```
 
 > macOS 产物不做代码签名与公证；分发给他人时对方需右键打开或放行 Gatekeeper。
@@ -218,12 +226,9 @@ tools/make-icns.sh   sips + iconutil 生成 .icns
 
 - 4K / 杜比视界需要大会员，取决于账号权益与片源；DASH-only 片源无法下载（会明确提示）
 - 私信不支持撤回与语音消息
-- 直播「点赞」是本地计数与动效，不上报到 B 站
-- 应用内更新：macOS 版默认从本仓库 GitHub Releases 检查，也可填自定义 `latest.json`；
-  Windows 版使用 `latest.json` 清单（见 [docs/TECHNICAL.md](docs/TECHNICAL.md) 的「应用内更新」）
+- 应用内更新：Windows 与 macOS 均已接入 GitHub Releases 自动按当前平台匹配安装包，也支持自定义 `latest.json` 清单（见 [docs/TECHNICAL.md](docs/TECHNICAL.md)）
 - macOS 版只提供 Apple Silicon（arm64）构建，Intel Mac 无法运行
 - 未做代码签名：Windows 首次运行可能触发 SmartScreen，macOS 需要手动放行 Gatekeeper
-- macOS 产物由 `electron-packager` 生成（非 electron-builder），不产出 `.dmg`
 
 ## 文档
 

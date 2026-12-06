@@ -1,15 +1,23 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
-const allowEvents = ['shortcut', 'theme-changed', 'settings-changed', 'download-toast', 'login-changed', 'player-ready', 'player-error', 'live-danmaku', 'live-fullscreen', 'video-fullscreen', 'window-state', 'update-progress', 'update-available', 'update-open', 'player-volume', 'player-rate'];
+const allowEvents = [
+  'shortcut', 'theme-changed', 'settings-changed', 'download-toast', 'login-changed',
+  'player-ready', 'player-error', 'live-danmaku', 'live-fullscreen', 'video-fullscreen',
+  'live-widescreen', 'live-danmaku-on', 'live-volume', 'live-quality',
+  'window-state', 'update-progress', 'update-available', 'update-open',
+  'player-volume', 'player-rate', 'player-ended', 'player-next', 'player-widescreen', 'player-danmaku-on',
+];
 
 contextBridge.exposeInMainWorld('bg', {
   platform: process.platform,
   isWindows: process.platform === 'win32',
 
   on: (channel, cb) => {
-    if (!allowEvents.includes(channel)) return;
-    ipcRenderer.on(channel, (_e, value) => cb(value));
+    if (!allowEvents.includes(channel)) return () => {};
+    const listener = (_e, value) => cb(value);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
   },
 
   api: (endpoint) => ipcRenderer.invoke('api', endpoint),
@@ -38,6 +46,9 @@ contextBridge.exposeInMainWorld('bg', {
   liveDanmakuSend: (payload) => ipcRenderer.invoke('live:danmaku:send', payload),
   liveShow: (payload) => ipcRenderer.send('live:show', payload),
   liveHide: () => ipcRenderer.send('live:hide'),
+  liveCmd: (payload) => ipcRenderer.send('live:cmd', payload),
+  liveShot: () => ipcRenderer.invoke('live:shot'),
+  liveLike: (payload) => ipcRenderer.invoke('live:like', payload),
   videoFormats: (payload) => ipcRenderer.invoke('video:formats', payload),
   downloadVideo: (payload) => ipcRenderer.invoke('video:download', payload),
   action: (payload) => ipcRenderer.invoke('action', payload),
@@ -47,6 +58,9 @@ contextBridge.exposeInMainWorld('bg', {
   likeComment: (payload) => ipcRenderer.invoke('reply:action', payload),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   articleLike: (payload) => ipcRenderer.invoke('article:like', payload),
+  articleFav: (payload) => ipcRenderer.invoke('article:fav', payload),
+  articleCoin: (payload) => ipcRenderer.invoke('article:coin', payload),
+  articleFetch: (payload) => ipcRenderer.invoke('article:fetch', payload),
   emotePanel: (payload) => ipcRenderer.invoke('emote:panel', payload),
   uploadImages: (payload) => ipcRenderer.invoke('image:upload', payload),
   deleteHistory: (payload) => ipcRenderer.invoke('history:delete', payload),

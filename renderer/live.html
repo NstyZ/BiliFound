@@ -4,68 +4,410 @@
   <meta charset="utf-8" />
   <title>直播</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
-    video { width: 100%; height: 100%; object-fit: contain; background: #000; }
-    #dm { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-    .dm-item {
-      position: absolute; left: 100%;
-      white-space: nowrap;
-      font: 700 clamp(15px, 2.1vw, 26px) -apple-system, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-      text-shadow: 0 1px 4px rgba(0,0,0,.85), 0 0 2px rgba(0,0,0,.9);
-      animation: dm-move linear forwards;
-      will-change: transform;
+    :root {
+      --accent: #fb7299;
+      --accent-2: #ff9db8;
+      --hud-glass: rgba(16, 20, 30, .58);
+      --hud-blur: 22px;
+      --hud-stroke: rgba(255, 255, 255, .24);
     }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%; background: #000; overflow: hidden; user-select: none;
+      font-family: -apple-system, "SF Pro Display", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    }
+    #stage { position: relative; width: 100%; height: 100%; background: #000; overflow: hidden; }
+    #stage.hide-cursor, #stage.hide-cursor * { cursor: none !important; }
+    video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+
+    /* 直播画面弹幕层 */
+    #dm { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; }
+    body.paused .dm-item { animation-play-state: paused; }
+    .dm-item {
+      position: absolute;
+      white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
+      font-weight: 700; line-height: 1.25;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, .92), 0 0 2px rgba(0, 0, 0, .9);
+      will-change: transform, opacity;
+    }
+    .dm-item.dm-scroll { left: 100%; animation: dm-move linear forwards; }
+    .dm-item.dm-fixed { left: 50%; transform: translateX(-50%); }
+    .dm-emoji { height: 1.3em; width: auto; vertical-align: middle; object-fit: contain; }
     @keyframes dm-move {
       from { transform: translateX(0); }
       to { transform: translateX(calc(-100vw - 100%)); }
     }
+
+    /* 中心反馈 OSD */
+    #osd {
+      position: absolute; left: 50%; top: 18%; transform: translate(-50%, -8px); z-index: 30;
+      padding: 6px 14px; border-radius: 999px;
+      background: rgba(14, 18, 28, .72); border: 1px solid rgba(255, 255, 255, .24);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      color: #fff; font-size: 12px; font-weight: 600;
+      opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, .5);
+    }
+    #osd.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* 统一液态玻璃 HUD */
+    #hud {
+      position: absolute; inset: 0; z-index: 25; pointer-events: none;
+      opacity: 0; transition: opacity .22s ease;
+    }
+    #hud.show { opacity: 1; }
+    #hud:not(.show) .hud-dock,
+    #hud:not(.show) #fs-exit {
+      pointer-events: none !important;
+    }
+    .hud-grad {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 104px;
+      background: linear-gradient(0deg, rgba(6, 8, 14, .74) 0%, rgba(6, 8, 14, .28) 55%, transparent 100%);
+      pointer-events: none;
+    }
     #fs-exit {
-      position: absolute; top: 16px; right: 18px;
-      display: none;
-      height: 34px; padding: 0 14px;
-      border-radius: 999px;
-      border: 1px solid rgba(255,255,255,.3);
-      background: rgba(16,18,26,.62);
-      color: #fff; font: 12px -apple-system, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-      cursor: pointer; backdrop-filter: blur(12px);
+      position: absolute; top: 16px; right: 18px; display: none; pointer-events: auto;
+      height: 34px; padding: 0 15px; border-radius: 999px;
+      border: 1px solid var(--hud-stroke); background: var(--hud-glass);
+      color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;
+      backdrop-filter: blur(var(--hud-blur)) saturate(170%); -webkit-backdrop-filter: blur(var(--hud-blur)) saturate(170%);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .32);
+      transition: transform .2s ease, opacity .2s ease, background .15s ease;
     }
-    body.fs #fs-exit { display: block; }
+    #hud:not(.show) #fs-exit { transform: translateY(-6px); }
+    #fs-exit:hover { background: rgba(255, 255, 255, .22); }
+    body.fs #fs-exit { display: inline-flex; align-items: center; }
+
+    .hud-dock {
+      position: absolute; left: 12px; right: 12px; bottom: 10px;
+      padding: 7px 11px; border-radius: 16px; pointer-events: auto;
+      background: var(--hud-glass); border: 1px solid var(--hud-stroke);
+      backdrop-filter: blur(var(--hud-blur)) saturate(175%); -webkit-backdrop-filter: blur(var(--hud-blur)) saturate(175%);
+      box-shadow: 0 18px 42px -14px rgba(0, 0, 0, .78), inset 0 1px 0 rgba(255, 255, 255, .30), inset 0 -1px 0 rgba(255, 255, 255, .10);
+      color: #fff;
+      transition: transform .22s ease, opacity .22s ease;
+    }
+    #hud:not(.show) .hud-dock { transform: translateY(10px); }
+    body.fs .hud-dock {
+      left: max(18px, calc(50% - 520px)); right: max(18px, calc(50% - 520px));
+      bottom: 18px; border-radius: 20px; padding: 9px 14px;
+    }
+    .hud-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .hud-btn {
+      height: 28px; min-width: 26px; padding: 0 6px; border: 0; border-radius: 8px;
+      background: transparent; color: rgba(255, 255, 255, .92); font-size: 11.5px; font-weight: 600;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer;
+      transition: background .15s, color .15s, transform .12s; white-space: nowrap; flex: 0 0 auto;
+    }
+    .hud-btn.ico-only { width: 28px; padding: 0; }
+    .hud-btn:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+    .hud-btn:active { transform: scale(.93); }
+    .hud-btn.on { color: var(--accent-2); background: rgba(251, 114, 153, .20); }
+    .hud-btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
+    #hud-quality { max-width: 68px; overflow: hidden; text-overflow: ellipsis; }
+    .hud-spacer { flex: 1; min-width: 4px; }
+
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px;
+      border-radius: 999px; background: rgba(255, 255, 255, .11); border: 1px solid rgba(255, 255, 255, .16);
+      font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: rgba(255, 255, 255, .92);
+      flex: 0 0 auto; white-space: nowrap;
+    }
+    .live-pill i {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+      box-shadow: 0 0 8px var(--accent); animation: livePulse 1.6s ease-in-out infinite;
+    }
+    body.paused .live-pill i { background: #9ca3af; box-shadow: none; animation: none; }
+    @keyframes livePulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.28); opacity: .65; }
+    }
+
+    /* 全屏内联弹幕发送条 */
+    .hud-dm-form {
+      display: none; flex: 1; max-width: 300px; min-width: 100px; height: 28px;
+      align-items: center; gap: 4px; padding: 0 3px 0 10px; border-radius: 999px;
+      background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .18);
+    }
+    body.fs .hud-dm-form { display: flex; }
+    .hud-dm-form input {
+      flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #fff; font-size: 11.5px;
+    }
+    .hud-dm-form input::placeholder { color: rgba(255, 255, 255, .55); }
+    .hud-dm-form button {
+      height: 22px; padding: 0 10px; border-radius: 999px; border: 0; cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font-size: 11px; font-weight: 650;
+    }
+
+    /* 音量条（>700px 横向；<=700px 自动收纳为悬停竖向浮层） */
+    .vol-box { position: relative; display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+    .vol-slider-wrap { display: inline-flex; align-items: center; }
+    .vol-pct { display: none; font: 10.5px/1 ui-monospace, monospace; color: rgba(255, 255, 255, .86); }
+    #hud-vol {
+      width: 54px; height: 4px; appearance: none; border-radius: 99px; outline: none; cursor: pointer;
+      background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--vp, 100%), rgba(255, 255, 255, .26) var(--vp, 100%), rgba(255, 255, 255, .26) 100%);
+    }
+    #hud-vol::-webkit-slider-thumb {
+      appearance: none; width: 11px; height: 11px; border-radius: 50%; background: #fff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, .5); cursor: pointer;
+    }
+    body.fs #hud-wide { display: none; }
+
+    @media (max-width: 700px) {
+      .vol-slider-wrap {
+        display: none; position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
+        flex-direction: column; align-items: center; gap: 6px;
+        padding: 9px 10px 10px; margin-bottom: 4px; border-radius: 13px;
+        background: rgba(16, 20, 30, .84); border: 1px solid var(--hud-stroke);
+        backdrop-filter: blur(18px) saturate(170%); -webkit-backdrop-filter: blur(18px) saturate(170%);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .22);
+        z-index: 40;
+      }
+      .vol-slider-wrap::after { content: ""; position: absolute; left: -6px; right: -6px; top: 100%; height: 10px; }
+      .vol-box:hover .vol-slider-wrap,
+      .vol-box:focus-within .vol-slider-wrap { display: flex; }
+      .vol-pct { display: block; }
+      #hud-vol {
+        writing-mode: vertical-lr; direction: rtl; width: 4px; height: 74px;
+        background: linear-gradient(to top, var(--accent) 0%, var(--accent) var(--vp, 100%), rgba(255, 255, 255, .26) var(--vp, 100%), rgba(255, 255, 255, .26) 100%);
+      }
+    }
+    @media (max-width: 520px) {
+      .hud-dock { left: 8px; right: 8px; bottom: 8px; padding: 6px 9px; border-radius: 14px; }
+      .hud-row { gap: 2px; }
+      .hud-btn { height: 26px; min-width: 24px; padding: 0 4px; font-size: 11px; }
+      .hud-btn.ico-only { width: 26px; padding: 0; }
+      .live-pill { padding: 0 6px; font-size: 10px; }
+    }
+    @media (max-width: 430px) {
+      #hud-shot, #hud-pip, #hud-dmset { display: none; }
+    }
+    @media (max-width: 350px) {
+      #hud-wide, #hud-quality, .live-pill { display: none; }
+    }
+
+    /* 播放器内液态玻璃浮层（弹幕外观 / 清晰度） */
+    #panel {
+      position: absolute; inset: 0; z-index: 50; display: flex;
+      align-items: center; justify-content: center; background: rgba(0, 0, 0, .28);
+    }
+    #panel[hidden] { display: none; }
+    #panel .pc {
+      width: min(330px, 88%); max-height: 84%; overflow: auto;
+      padding: 14px 16px 16px; border-radius: 18px; color: #eef1f6;
+      background: rgba(18, 22, 32, .72); border: 1px solid rgba(255, 255, 255, .24);
+      box-shadow: 0 28px 64px -18px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .28);
+      backdrop-filter: blur(26px) saturate(175%); -webkit-backdrop-filter: blur(26px) saturate(175%);
+      font-size: 12px; line-height: 1.5;
+    }
+    #panel header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    #panel header b { font-size: 13.5px; }
+    #pc-close {
+      width: 24px; height: 24px; border-radius: 50%; border: 0; cursor: pointer;
+      background: rgba(255, 255, 255, .14); color: #fff; font-size: 14px; line-height: 1;
+    }
+    #pc-close:hover { background: rgba(255, 255, 255, .24); }
+    #panel section[hidden] { display: none; }
+    #panel .sl { display: grid; grid-template-columns: 58px 1fr 42px; gap: 8px; align-items: center; padding: 5px 0; color: #d5dae4; }
+    #panel .sl em { font-style: normal; text-align: right; color: #9aa3b2; font-size: 11px; }
+    #panel .sl input[type=range] {
+      width: 100%; height: 4px; border-radius: 99px; appearance: none; outline: none;
+      background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--p, 50%), rgba(255, 255, 255, .2) var(--p, 50%), rgba(255, 255, 255, .2) 100%);
+    }
+    #panel .sl input[type=range]::-webkit-slider-thumb {
+      appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff;
+      box-shadow: 0 1px 6px rgba(0, 0, 0, .5); cursor: pointer;
+    }
+    #panel .ck { display: flex; align-items: center; gap: 8px; padding: 5px 0; color: #d5dae4; cursor: pointer; }
+    #panel .ck input { accent-color: var(--accent); }
+    #panel .qualities { display: grid; grid-template-columns: 1fr; gap: 6px; }
+    #panel .ql {
+      padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 12px;
+      border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .06); color: #d5dae4;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    #panel .ql:hover { background: rgba(255, 255, 255, .15); }
+    #panel .ql.on { border-color: var(--accent); background: rgba(251, 114, 153, .22); color: #fff; font-weight: 650; }
+
     #tip {
-      position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-      color: rgba(255,255,255,.75); font: 13px -apple-system, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-      text-align: center; padding: 20px;
+      position: absolute; inset: 0; z-index: 20; display: none; flex-direction: column; gap: 10px;
+      align-items: center; justify-content: center; background: rgba(0, 0, 0, .55);
+      color: rgba(255, 255, 255, .86); font-size: 13px; text-align: center; padding: 20px;
     }
+    #tip-retry {
+      height: 30px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .28);
+      background: rgba(255, 255, 255, .14); color: #fff; font-size: 12px; cursor: pointer;
+    }
+    #tip-retry:hover { background: rgba(255, 255, 255, .24); }
   </style>
 </head>
 <body>
-  <video id="v" autoplay playsinline></video>
-  <div id="dm"></div>
-  <button id="fs-exit" title="退出全屏（Esc）">退出全屏</button>
-  <div id="tip"></div>
+  <div id="stage">
+    <video id="v" autoplay playsinline></video>
+    <div id="dm"></div>
+    <div id="osd"></div>
+
+    <div id="hud">
+      <div class="hud-grad"></div>
+      <button id="fs-exit" title="退出全屏（Esc）">退出全屏</button>
+      <div class="hud-dock">
+        <div class="hud-row">
+          <button class="hud-btn ico-only" id="hud-play" title="暂停 / 播放 (Space)">
+            <svg viewBox="0 0 24 24"><path id="hud-play-ico" d="M8 5.5h3.5v13H8zM12.5 5.5H16v13h-3.5z" fill="currentColor"/></svg>
+          </button>
+          <button class="hud-btn ico-only" id="hud-reload" title="刷新直播流 (R)">
+            <svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M19.8 4.6v4.2h-4.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <span class="live-pill"><i></i><span id="hud-live-txt">LIVE</span></span>
+
+          <form class="hud-dm-form" id="hud-dm-form">
+            <input id="hud-dm-input" maxlength="20" placeholder="发个弹幕互动…" spellcheck="false" />
+            <button type="submit">发送</button>
+          </form>
+
+          <span class="hud-spacer"></span>
+          <button class="hud-btn on" id="hud-dm" title="弹幕开关 (D)">弹</button>
+          <button class="hud-btn ico-only" id="hud-dmset" title="弹幕设置">
+            <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h4M12 17h8M4 12h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/></svg>
+          </button>
+          <button class="hud-btn" id="hud-quality" title="画质">原画</button>
+          <div class="vol-box">
+            <button class="hud-btn ico-only" id="hud-mute" title="静音 (M)">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 9.5h3.5L12 6v12L7.5 14.5H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                <path id="hud-vol-wave" d="M15.4 9.3a4 4 0 0 1 0 5.4M18 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path id="hud-vol-mute-x" d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="display:none"/>
+              </svg>
+            </button>
+            <div class="vol-slider-wrap">
+              <span class="vol-pct" id="hud-vol-pct">100%</span>
+              <input id="hud-vol" type="range" min="0" max="100" value="100" title="音量" />
+            </div>
+          </div>
+          <button class="hud-btn ico-only" id="hud-shot" title="截图">
+            <svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.3-1.8h4.4L15.5 6h2A2.5 2.5 0 0 1 20 8.5v8.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12.5" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+          </button>
+          <button class="hud-btn ico-only" id="hud-pip" title="画中画">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="11.5" y="11" width="7" height="5" rx="1.2" fill="currentColor"/></svg>
+          </button>
+          <button class="hud-btn ico-only" id="hud-wide" title="宽屏模式">
+            <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 10v4M16.5 10v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+          <button class="hud-btn ico-only" id="hud-fs" title="全屏 (F)">
+            <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="panel" hidden>
+      <div class="pc">
+        <header><b id="pc-title">弹幕设置</b><button id="pc-close" title="关闭">×</button></header>
+        <section id="pc-danmaku">
+          <label class="sl"><span>不透明度</span><input id="sl-op" type="range" min="20" max="100" step="5" value="100" /><em id="v-op">100%</em></label>
+          <label class="sl"><span>弹幕字号</span><input id="sl-sz" type="range" min="14" max="32" step="1" value="22" /><em id="v-sz">22px</em></label>
+          <label class="sl"><span>弹幕速度</span><input id="sl-sp" type="range" min="6" max="18" step="1" value="10" /><em id="v-sp">1.0×</em></label>
+          <label class="sl"><span>显示区域</span><input id="sl-ar" type="range" min="25" max="100" step="5" value="80" /><em id="v-ar">80%</em></label>
+          <label class="ck"><input type="checkbox" id="ck-fixed" checked /> 显示顶部/底部固定弹幕</label>
+        </section>
+        <section id="pc-quality" hidden>
+          <div class="qualities" id="ql-list"></div>
+        </section>
+      </div>
+    </div>
+
+    <div id="tip"><span id="tip-msg"></span><button type="button" id="tip-retry">重新连接</button></div>
+  </div>
+
   <script src="../node_modules/hls.js/dist/hls.min.js"></script>
   <script>
     (function () {
+      const byId = (id) => document.getElementById(id);
       const params = new URLSearchParams(location.search);
-      const v = document.getElementById('v');
-      const tip = document.getElementById('tip');
-      const fail = (msg) => { tip.style.display = 'flex'; tip.textContent = msg || '直播流加载失败'; };
+      const stage = byId('stage');
+      const v = byId('v');
+      const tip = byId('tip');
+      const tipMsg = byId('tip-msg');
+      const osd = byId('osd');
+      const hud = byId('hud');
+      const dmLayer = byId('dm');
+      const panel = byId('panel');
+
+      let osdTimer = null;
+      const showOsd = (txt) => {
+        if (!osd) return;
+        osd.textContent = txt;
+        osd.classList.add('show');
+        clearTimeout(osdTimer);
+        osdTimer = setTimeout(() => osd.classList.remove('show'), 1400);
+      };
+
+      /* ---- 动态液态玻璃样式 ---- */
+      const ACCENTS = {
+        pink: ['#fb7299', '#ff9db8'],
+        violet: ['#8b5cf6', '#a78bfa'],
+        blue: ['#3b82f6', '#60a5fa'],
+        cyan: ['#06b6d4', '#22d3ee'],
+        teal: ['#14b8a6', '#2dd4bf'],
+        amber: ['#f59e0b', '#fbbf24'],
+      };
+      window.__setGlass = (cfg = {}) => {
+        const root = document.documentElement.style;
+        const ac = ACCENTS[cfg.accent] || ACCENTS.pink;
+        root.setProperty('--accent', ac[0]);
+        root.setProperty('--accent-2', ac[1]);
+        const reduce = !!cfg.reduceTransparency || !!cfg.reduceTrans;
+        const op = Math.max(0, Math.min(100, Number(cfg.glassOpacity ?? 38))) / 100;
+        if (reduce) {
+          root.setProperty('--hud-glass', 'rgba(18, 22, 32, .94)');
+          root.setProperty('--hud-blur', '0px');
+          root.setProperty('--hud-stroke', 'rgba(255, 255, 255, .28)');
+        } else {
+          const alpha = (0.34 + op * 0.56).toFixed(2);
+          const blur = Math.round(14 + op * 20);
+          root.setProperty('--hud-glass', `rgba(16, 20, 30, ${alpha})`);
+          root.setProperty('--hud-blur', `${blur}px`);
+          root.setProperty('--hud-stroke', `rgba(255, 255, 255, ${(0.34 - op * 0.14).toFixed(2)})`);
+        }
+      };
+      window.__setGlass({
+        accent: params.get('accent') || 'pink',
+        glassOpacity: params.get('glassOpacity') ?? 38,
+        reduceTrans: params.get('reduceTrans') === '1',
+      });
+
+      /* ---- HLS 直播播放与断线自愈 ---- */
       let hls = null;
       let src = params.get('url') || '';
+      let recoverCount = 0;
+
+      const fail = (msg) => {
+        if (tipMsg) tipMsg.textContent = msg || '直播流加载失败';
+        if (tip) tip.style.display = 'flex';
+      };
 
       function play(url) {
         if (!url) { fail('缺少直播地址'); return; }
-        tip.style.display = 'none';
+        if (tip) tip.style.display = 'none';
         src = url;
-        try { if (hls) { hls.destroy(); hls = null; } } catch (e) {}
+        recoverCount = 0;
+        userPaused = false;
+        v.autoplay = true;
+        try { if (hls) { hls.destroy(); hls = null; } } catch {}
         v.removeAttribute('src');
         if (url.includes('.m3u8') || url.includes('http_hls')) {
           if (window.Hls && Hls.isSupported()) {
-            hls = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 3 });
+            hls = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6 });
             hls.loadSource(url);
             hls.attachMedia(v);
             hls.on(Hls.Events.ERROR, (_e, data) => {
-              if (data && data.fatal) fail('直播流错误：' + data.details);
+              if (!data || !data.fatal) return;
+              if (recoverCount < 3) {
+                recoverCount += 1;
+                if (data.type === Hls.ErrorTypes.NETWORK_ERROR) { hls.startLoad(); return; }
+                if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+              }
+              fail('直播流中断：' + data.details);
             });
             v.play().catch(() => {});
           } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
@@ -80,46 +422,349 @@
         }
       }
 
-      window.__setSrc = (url) => play(url);
-      window.__setVolume = (vol) => { v.volume = Math.max(0, Math.min(1, Number(vol))); };
-      window.__setMuted = (on) => { v.muted = !!on; };
-      window.__state = () => ({ volume: v.volume, muted: v.muted, paused: v.paused, src });
+      const initVol = Number(params.get('vol'));
+      if (Number.isFinite(initVol)) v.volume = Math.max(0, Math.min(1, initVol));
 
-      // 画面弹幕
-      const dmLayer = document.getElementById('dm');
-      const lanes = new Array(9).fill(0);
-      window.__dm = (d) => {
-        if (!d || !d.text) return;
-        const now = Date.now();
-        let lane = 0;
-        for (let i = 0; i < lanes.length; i += 1) {
-          if (lanes[i] <= now) { lane = i; break; }
-          if (lanes[i] < lanes[lane]) lane = i;
+      window.__reload = () => { if (src) { play(src); showOsd('已重连直播流'); } };
+      byId('tip-retry').addEventListener('click', () => window.__reload());
+      byId('hud-reload').addEventListener('click', () => window.__reload());
+
+      /* ---- 画面弹幕引擎 ---- */
+      let dmOn = params.get('dm') !== '0';
+      const dmCfg = { opacity: 1, size: 22, speed: 1, area: 80, fixed: true };
+      const scrollLanes = new Array(12).fill(0);
+      const topLanes = new Array(6).fill(0);
+      const botLanes = new Array(6).fill(0);
+
+      window.__setDmOn = (on) => {
+        dmOn = !!on;
+        byId('hud-dm').classList.toggle('on', dmOn);
+        dmLayer.style.display = dmOn ? '' : 'none';
+      };
+      window.__setDmOn(dmOn);
+
+      window.__setDmStyle = (patch = {}) => {
+        Object.assign(dmCfg, patch);
+        dmLayer.style.opacity = String(dmCfg.opacity);
+      };
+
+      const renderLiveDmContent = (el, d) => {
+        if (d.emojiUrl) {
+          const img = document.createElement('img');
+          img.className = 'dm-emoji';
+          img.src = d.emojiUrl.startsWith('//') ? 'https:' + d.emojiUrl : d.emojiUrl;
+          img.alt = d.text || '';
+          el.appendChild(img);
+        } else {
+          el.textContent = d.text || '';
         }
-        lanes[lane] = now + 1400;
-        const el = document.createElement('div');
-        el.className = 'dm-item';
-        el.textContent = d.text;
-        el.style.top = `${4 + lane * 10}%`;
-        if (d.color) el.style.color = '#' + Number(d.color).toString(16).padStart(6, '0');
-        const dur = 8000 + Math.random() * 2000;
-        el.style.animationDuration = `${dur}ms`;
-        dmLayer.appendChild(el);
-        setTimeout(() => el.remove(), dur + 200);
       };
 
-      // 全屏状态
-      window.__setFs = (on) => {
-        document.body.classList.toggle('fs', !!on);
+      window.__dm = (d) => {
+        if (!dmOn || !d || (!d.text && !d.emojiUrl)) return;
+        const mode = Number(d.mode) || 1;
+        if ((mode === 4 || mode === 5) && !dmCfg.fixed) return;
+        const maxRows = Math.max(2, Math.floor((11 * dmCfg.area) / 100));
+        const now = Date.now();
+        const el = document.createElement('div');
+        renderLiveDmContent(el, d);
+        el.style.fontSize = `${Math.round(dmCfg.size * ((Number(d.size) || 25) <= 18 ? 0.8 : 1))}px`;
+        if (d.color) el.style.color = '#' + Number(d.color).toString(16).padStart(6, '0');
+
+        if (mode === 5 || mode === 4) {
+          el.className = 'dm-item dm-fixed';
+          const arr = mode === 5 ? topLanes : botLanes;
+          let lane = 0;
+          for (let i = 0; i < arr.length; i += 1) {
+            if (arr[i] <= now) { lane = i; break; }
+            if (arr[i] < arr[lane]) lane = i;
+          }
+          arr[lane] = now + 4200;
+          const pct = 5 + lane * 8;
+          if (mode === 5) el.style.top = `${pct}%`;
+          else el.style.bottom = `${Math.min(72, pct + 10)}%`;
+          dmLayer.appendChild(el);
+          setTimeout(() => el.remove(), 4200);
+          return;
+        }
+
+        let lane = 0;
+        for (let i = 0; i < maxRows; i += 1) {
+          if (scrollLanes[i] <= now) { lane = i; break; }
+          if (scrollLanes[i] < scrollLanes[lane]) lane = i;
+        }
+        scrollLanes[lane] = now + 1400;
+        el.className = 'dm-item dm-scroll';
+        el.style.top = `${4 + lane * 8}%`;
+        const dur = (8200 / dmCfg.speed) + Math.random() * 1400;
+        el.style.animationDuration = `${Math.round(dur)}ms`;
+        dmLayer.appendChild(el);
+        setTimeout(() => el.remove(), dur + 220);
       };
-      document.getElementById('fs-exit').addEventListener('click', () => {
-        if (window.liveBridge) window.liveBridge.exitFs();
+
+      /* ---- 清晰度列表 ---- */
+      let liveQualities = [];
+      let curQn = 10000;
+      const paintQualities = () => {
+        const listEl = byId('ql-list');
+        if (!listEl) return;
+        if (!liveQualities.length) {
+          listEl.innerHTML = '<div style="color:#9aa3b2;padding:8px 0;text-align:center">暂无其他画质</div>';
+          return;
+        }
+        listEl.innerHTML = liveQualities.map((q) =>
+          `<button type="button" class="ql${Number(q.qn) === Number(curQn) ? ' on' : ''}" data-qn="${q.qn}"><span>${q.label}</span><span>${Number(q.qn) === Number(curQn) ? '当前' : ''}</span></button>`
+        ).join('');
+        listEl.querySelectorAll('.ql').forEach((b) => {
+          b.addEventListener('click', () => {
+            const qn = Number(b.dataset.qn);
+            curQn = qn;
+            const label = b.firstElementChild?.textContent || '原画';
+            byId('hud-quality').textContent = label;
+            paintQualities();
+            closePanel();
+            showOsd(`正在切换 ${label}`);
+            if (window.liveBridge && window.liveBridge.setQuality) window.liveBridge.setQuality(qn);
+          });
+        });
+      };
+      window.__setQualities = (info = {}) => {
+        if (Array.isArray(info.list)) liveQualities = info.list;
+        if (info.current) curQn = Number(info.current);
+        const match = liveQualities.find((x) => Number(x.qn) === Number(curQn));
+        if (match) byId('hud-quality').textContent = match.label;
+        paintQualities();
+      };
+      window.__setSrc = (url, qn) => {
+        if (qn) {
+          curQn = Number(qn);
+          const match = liveQualities.find((x) => Number(x.qn) === Number(curQn));
+          if (match) byId('hud-quality').textContent = match.label;
+          paintQualities();
+        }
+        play(url);
+      };
+
+      /* ---- 内部面板 ---- */
+      const openPanel = (which) => {
+        byId('pc-danmaku').hidden = which !== 'danmaku';
+        byId('pc-quality').hidden = which !== 'quality';
+        byId('pc-title').textContent = which === 'quality' ? '切换画质' : '弹幕显示设置';
+        if (which === 'quality') paintQualities();
+        panel.hidden = false;
+        showHud();
+      };
+      const closePanel = () => {
+        panel.hidden = true;
+        if (typeof scheduleHideHud === 'function') scheduleHideHud();
+      };
+      byId('pc-close').addEventListener('click', closePanel);
+      panel.addEventListener('click', (e) => { if (e.target === panel) closePanel(); });
+
+      const bindSl = (id, outId, getFmt) => {
+        const el = byId(id);
+        const paint = () => {
+          const min = Number(el.min), max = Number(el.max), val = Number(el.value);
+          el.style.setProperty('--p', `${((val - min) / (max - min)) * 100}%`);
+          byId(outId).textContent = getFmt(val);
+        };
+        el.addEventListener('input', () => {
+          paint();
+          dmCfg.opacity = Number(byId('sl-op').value) / 100;
+          dmCfg.size = Number(byId('sl-sz').value);
+          dmCfg.speed = Number(byId('sl-sp').value) / 10;
+          dmCfg.area = Number(byId('sl-ar').value);
+          dmLayer.style.opacity = String(dmCfg.opacity);
+        });
+        paint();
+      };
+      bindSl('sl-op', 'v-op', (x) => `${x}%`);
+      bindSl('sl-sz', 'v-sz', (x) => `${x}px`);
+      bindSl('sl-sp', 'v-sp', (x) => `${(x / 10).toFixed(1)}×`);
+      bindSl('sl-ar', 'v-ar', (x) => `${x}%`);
+      byId('ck-fixed').addEventListener('change', (e) => { dmCfg.fixed = e.target.checked; });
+
+      /* ---- HUD 显现 / 状态同步 / 快捷键 ---- */
+      const HUD_IDLE_MS = 2500;
+      let fsOn = false;
+      let hudTimer = null;
+      let lastHudX = -1;
+      let lastHudY = -1;
+      let hudHiddenAt = 0;
+
+      const canAutoHide = () => !v.paused && panel.hidden && document.activeElement !== byId('hud-dm-input');
+      const hideHud = () => {
+        clearTimeout(hudTimer);
+        hudTimer = null;
+        hudHiddenAt = performance.now();
+        hud.classList.remove('show');
+        if (fsOn) stage.classList.add('hide-cursor');
+      };
+      function scheduleHideHud() {
+        clearTimeout(hudTimer);
+        hudTimer = null;
+        if (canAutoHide()) hudTimer = setTimeout(hideHud, HUD_IDLE_MS);
+      }
+      function showHud() {
+        hud.classList.add('show');
+        stage.classList.remove('hide-cursor');
+        scheduleHideHud();
+      }
+
+      const syncHud = () => {
+        byId('hud-play-ico').setAttribute('d', v.paused ? 'M8 5.5v13l10-6.5-10-6.5z' : 'M8 5.5h3.5v13H8zM12.5 5.5H16v13h-3.5z');
+        byId('hud-live-txt').textContent = v.paused ? '已暂停' : 'LIVE';
+        const isMuted = v.muted || v.volume === 0;
+        const vp = Math.round((v.muted ? 0 : v.volume) * 100);
+        byId('hud-vol-wave').style.display = isMuted ? 'none' : '';
+        byId('hud-vol-mute-x').style.display = isMuted ? '' : 'none';
+        byId('hud-vol-pct').textContent = vp + '%';
+        byId('hud-vol').value = String(vp);
+        byId('hud-vol').style.setProperty('--vp', vp + '%');
+      };
+
+      window.__setVolume = (vol) => { v.volume = Math.max(0, Math.min(1, Number(vol))); syncHud(); };
+      window.__setMuted = (on) => { v.muted = !!on; syncHud(); };
+      window.__state = () => ({ volume: v.volume, muted: v.muted, paused: v.paused, src });
+      window.__setFs = (on) => {
+        fsOn = !!on;
+        document.body.classList.toggle('fs', fsOn);
+        lastHudX = -1;
+        lastHudY = -1;
+        stage.classList.remove('hide-cursor');
+        showHud();
+      };
+
+      let userPaused = false;
+      v.addEventListener('canplay', () => {
+        if (!userPaused && v.paused) v.play().catch(() => {});
       });
+
+      const togglePlay = () => {
+        if (v.paused) { userPaused = false; v.play().catch(() => {}); showOsd('继续播放'); }
+        else { userPaused = true; v.pause(); showOsd('已暂停'); }
+      };
+
+      v.addEventListener('pause', () => {
+        clearTimeout(hudTimer);
+        hudTimer = null;
+        document.body.classList.add('paused');
+        syncHud();
+        hud.classList.add('show');
+        stage.classList.remove('hide-cursor');
+      });
+      v.addEventListener('play', () => {
+        document.body.classList.remove('paused');
+        syncHud();
+        if (hud.classList.contains('show') && !hudTimer) scheduleHideHud();
+      });
+      v.addEventListener('playing', () => {
+        if (hud.classList.contains('show') && !hudTimer) scheduleHideHud();
+      });
+      v.addEventListener('volumechange', syncHud);
+      v.addEventListener('click', () => { if (panel.hidden) showHud(); });
+      v.addEventListener('dblclick', () => { if (window.liveBridge && window.liveBridge.toggleFs) window.liveBridge.toggleFs(); });
+      stage.addEventListener('pointermove', (e) => {
+        const dx = Math.abs((e.clientX || 0) - lastHudX);
+        const dy = Math.abs((e.clientY || 0) - lastHudY);
+        if (lastHudX >= 0 && dx < 2 && dy < 2) return;
+        if (!hud.classList.contains('show') && performance.now() - hudHiddenAt < 180) return;
+        lastHudX = e.clientX || 0;
+        lastHudY = e.clientY || 0;
+        showHud();
+      });
+      stage.addEventListener('mouseleave', () => { if (!fsOn && canAutoHide()) hideHud(); });
+      byId('hud-dm-input')?.addEventListener('focus', () => { clearTimeout(hudTimer); hudTimer = null; });
+      byId('hud-dm-input')?.addEventListener('blur', scheduleHideHud);
+
+      byId('hud-play').addEventListener('click', togglePlay);
+      byId('hud-dm').addEventListener('click', () => {
+        window.__setDmOn(!dmOn);
+        if (window.liveBridge && window.liveBridge.danmakuOn) window.liveBridge.danmakuOn(dmOn);
+        showOsd(dmOn ? '弹幕已开启' : '弹幕已关闭');
+      });
+      byId('hud-dmset').addEventListener('click', () => openPanel('danmaku'));
+      byId('hud-quality').addEventListener('click', () => openPanel('quality'));
+      byId('hud-mute').addEventListener('click', () => {
+        v.muted = !v.muted;
+        syncHud();
+        if (window.liveBridge && window.liveBridge.volume) window.liveBridge.volume(v.muted ? 0 : v.volume);
+        showOsd(v.muted ? '已静音' : `音量 ${Math.round(v.volume * 100)}%`);
+      });
+      byId('hud-vol').addEventListener('input', (e) => {
+        v.muted = false;
+        v.volume = Number(e.target.value) / 100;
+        syncHud();
+        if (window.liveBridge && window.liveBridge.volume) window.liveBridge.volume(v.volume);
+      });
+      byId('hud-shot').addEventListener('click', async () => {
+        const res = window.liveBridge && window.liveBridge.shot ? await window.liveBridge.shot().catch(() => null) : null;
+        showOsd(res && res.ok ? '截图已保存' : '截图失败');
+      });
+      byId('hud-pip').addEventListener('click', () => {
+        if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+        else if (v.requestPictureInPicture) v.requestPictureInPicture().catch(() => {});
+      });
+      byId('hud-wide').addEventListener('click', () => { if (window.liveBridge && window.liveBridge.toggleWide) window.liveBridge.toggleWide(); });
+      byId('hud-fs').addEventListener('click', () => { if (window.liveBridge && window.liveBridge.toggleFs) window.liveBridge.toggleFs(); });
+      byId('fs-exit').addEventListener('click', () => { if (window.liveBridge && window.liveBridge.exitFs) window.liveBridge.exitFs(); });
+
+      byId('hud-dm-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const inp = byId('hud-dm-input');
+        const text = String(inp.value || '').trim();
+        if (!text) return;
+        const res = window.liveBridge && window.liveBridge.sendDanmaku
+          ? await window.liveBridge.sendDanmaku({ text, color: 16777215, mode: 1 }).catch(() => null)
+          : null;
+        if (res && res.code === 0) {
+          inp.value = '';
+          inp.blur();
+          window.__dm({ text, color: 16777215, mode: 1 });
+          showOsd('弹幕已发送');
+        } else {
+          showOsd((res && (res.message || (res.code === -101 ? '请先登录' : '发送失败'))) || '发送失败');
+        }
+      });
+
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && window.liveBridge) window.liveBridge.exitFs();
+        if (document.activeElement === byId('hud-dm-input')) {
+          if (e.key === 'Escape') byId('hud-dm-input').blur();
+          return;
+        }
+        if (e.key === 'Escape') {
+          if (!panel.hidden) { closePanel(); return; }
+          if (fsOn && window.liveBridge) window.liveBridge.exitFs();
+          return;
+        }
+        if (e.key === 'F11') {
+          e.preventDefault();
+          window.liveBridge && window.liveBridge.toggleFs();
+          return;
+        }
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+        else if (e.key.toLowerCase() === 'm') { byId('hud-mute').click(); }
+        else if (e.key.toLowerCase() === 'd') { byId('hud-dm').click(); }
+        else if (e.key.toLowerCase() === 'f') { byId('hud-fs').click(); }
+        else if (e.key.toLowerCase() === 'r') { window.__reload(); }
+        else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          v.muted = false;
+          v.volume = Math.min(1, v.volume + 0.08);
+          syncHud();
+          showOsd(`音量 ${Math.round(v.volume * 100)}%`);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          v.muted = false;
+          v.volume = Math.max(0, v.volume - 0.08);
+          syncHud();
+          showOsd(`音量 ${Math.round(v.volume * 100)}%`);
+        }
       });
 
       v.addEventListener('error', () => fail('直播流加载失败'));
+      syncHud();
       play(src);
     })();
   </script>

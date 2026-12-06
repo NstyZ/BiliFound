@@ -8,10 +8,13 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 背景层 -->
+  <!-- SVG 光学折射滤镜容器（Chromium backdrop-filter 位移贴图） -->
+  <svg id="lg-defs" width="0" height="0" style="position:fixed;pointer-events:none" aria-hidden="true"><defs></defs></svg>
+
+  <!-- 动态背景层 -->
   <div id="bg-base" class="bg-base" aria-hidden="true"></div>
   <div id="bg-image" class="bg-image" aria-hidden="true"></div>
-  <div class="bg-aurora" id="bg-aurora" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i></div>
+  <div class="bg-aurora" id="bg-aurora" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></div>
   <div id="bg-grain" class="bg-grain" aria-hidden="true"></div>
   <div id="bg-vignette" class="bg-vignette" aria-hidden="true"></div>
 
@@ -44,6 +47,9 @@
           <button id="btn-back" class="tb-btn" title="后退 (Ctrl+[ / Alt+←)">
             <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
+          <button id="btn-forward" class="tb-btn" title="前进 (Ctrl+] / Alt+→)" disabled>
+            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
           <button id="btn-home" class="tb-btn" title="首页 (Ctrl+Shift+H)">
             <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10v9h12v-9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -55,6 +61,7 @@
         <form id="search-form" class="search-form" autocomplete="off">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M16 16l4.2 4.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
           <input id="search-input" placeholder="搜索视频、番剧、UP 主" spellcheck="false" />
+          <button type="button" id="search-clear" class="search-clear" title="清空" hidden>×</button>
           <kbd>Ctrl+F</kbd>
         </form>
 
@@ -91,6 +98,10 @@
 
       <div id="content">
         <div id="view" class="view"></div>
+        <button id="home-shuffle-fab" class="home-shuffle-fab" title="换一批推荐" hidden>
+          <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M20 4.8V11h-6.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>换一批</span>
+        </button>
         <button id="scroll-top" class="scroll-top" title="回到顶部" hidden>
           <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -107,6 +118,59 @@
       </div>
       <div class="sheet-body">
         <section class="set-section">
+          <h3>液态玻璃 · Liquid Glass</h3>
+          <div class="lg-box">
+            <div class="lg-preview-stage" aria-hidden="true">
+              <div class="lg-preview-bg">
+                <i class="lg-orb o1"></i><i class="lg-orb o2"></i><i class="lg-orb o3"></i>
+                <span class="lg-preview-grid-txt">LIQUID · GLASS · 27</span>
+              </div>
+              <div class="lg-preview-glass" id="lg-preview-glass">
+                <div class="lg-preview-head">
+                  <span class="lg-preview-dot"></span>
+                  <b>BiliFound 液态玻璃</b>
+                  <span class="lg-preview-badge" id="lg-preview-badge">均衡</span>
+                </div>
+                <p>从通透折射到浓厚磨砂，实时预览对比度与背景透光感</p>
+                <div class="lg-preview-pills">
+                  <span class="lg-pill-demo on">立即播放</span>
+                  <span class="lg-pill-demo">弹幕设置</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="lg-stops" id="lg-stops" role="group" aria-label="液态玻璃预设档位">
+              <button type="button" data-op="0"><span>通透</span><small>Clear</small></button>
+              <button type="button" data-op="38" class="on"><span>均衡</span><small>Default</small></button>
+              <button type="button" data-op="70"><span>柔雾</span><small>Tinted</small></button>
+              <button type="button" data-op="100"><span>磨砂</span><small>Frosted</small></button>
+            </div>
+
+            <div class="lg-slider-wrap" id="lg-slider-wrap">
+              <div class="lg-slider-head">
+                <span>玻璃质感光谱</span>
+                <em id="lg-op-val">均衡 · 38%</em>
+              </div>
+              <div class="lg-track-box">
+                <input type="range" id="set-glass-opacity" min="0" max="100" step="1" value="38" aria-label="玻璃透明度调节" />
+                <div class="lg-ticks" aria-hidden="true">
+                  <i style="left:0%"></i><i style="left:38%"></i><i style="left:70%"></i><i style="left:100%"></i>
+                </div>
+              </div>
+              <div class="lg-ends">
+                <span>更透明的液态玻璃</span>
+                <span>更不透明的毛玻璃</span>
+              </div>
+            </div>
+
+            <label class="row lg-reduce-row">
+              <span>降低透明度 <small class="row-sub">辅助功能：以高对比实体层替代透光</small></span>
+              <input type="checkbox" id="set-reduce-trans" />
+            </label>
+          </div>
+        </section>
+
+        <section class="set-section">
           <h3>外观</h3>
           <div class="row">
             <span>主题</span>
@@ -119,15 +183,16 @@
           <div class="row">
             <span>强调色</span>
             <div class="accents" id="accent-row">
-              <button class="accent" data-accent="pink" style="--a:#fb7299"></button>
-              <button class="accent" data-accent="violet" style="--a:#8b5cf6"></button>
-              <button class="accent" data-accent="blue" style="--a:#3b82f6"></button>
-              <button class="accent" data-accent="teal" style="--a:#14b8a6"></button>
-              <button class="accent" data-accent="amber" style="--a:#f59e0b"></button>
+              <button class="accent" data-accent="pink" style="--a:#fb7299" title="樱花粉"></button>
+              <button class="accent" data-accent="violet" style="--a:#8b5cf6" title="极光紫"></button>
+              <button class="accent" data-accent="blue" style="--a:#3b82f6" title="晴空蓝"></button>
+              <button class="accent" data-accent="cyan" style="--a:#06b6d4" title="冰川青"></button>
+              <button class="accent" data-accent="teal" style="--a:#14b8a6" title="翡翠绿"></button>
+              <button class="accent" data-accent="amber" style="--a:#f59e0b" title="琥珀金"></button>
             </div>
           </div>
           <div class="row">
-            <span>玻璃模糊 <em id="blur-val">30px</em></span>
+            <span>折射模糊半径 <em id="blur-val">30px</em></span>
             <input type="range" id="set-blur" min="8" max="52" step="2" value="30" />
           </div>
           <div class="row">
@@ -146,7 +211,7 @@
         <section class="set-section">
           <h3>设计风格</h3>
           <div class="style-presets" id="style-presets"></div>
-          <div class="row set-note">只改卡片、圆角、字体与质感，不动布局；点一下立即生效。</div>
+          <div class="row set-note">可切换卡片质感预设；「液态玻璃」为完整光学玻璃形态。</div>
         </section>
 
         <section class="set-section">
@@ -179,10 +244,14 @@
         </section>
 
         <section class="set-section">
-          <h3>播放</h3>
+          <h3>播放与弹幕</h3>
           <label class="row">
             <span>自动播放</span>
             <input type="checkbox" id="set-autoplay" />
+          </label>
+          <label class="row">
+            <span>自动连播（分P / 合集 / 推荐）</span>
+            <input type="checkbox" id="set-autonext" />
           </label>
           <label class="row">
             <span>显示弹幕</span>
@@ -257,7 +326,7 @@
           <div class="up-status" id="up-status">点「检查更新」看看有没有新版本（留空从 GitHub Releases 获取）</div>
         </section>
 
-        <p class="about">BiliFound · 原生界面 · 液态玻璃 · <span id="about-ver">v1.0.3</span></p>
+        <p class="about">BiliFound · 原生界面 · 液态玻璃 · <span id="about-ver">v1.0.4</span></p>
       </div>
     </div>
   </div>

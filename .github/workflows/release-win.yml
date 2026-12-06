@@ -1,0 +1,95 @@
+name: Build & Release Windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach Windows binaries to'
+        required: false
+        default: 'v1.0.4'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check player-preload.js
+          node --check live-preload.js
+          node --check renderer/app.js
+          node --check tools/build-win.js
+
+      - name: Build Windows portable ZIP
+        run: node tools/build-win.js --zip
+
+      - name: Build Windows Setup & Portable EXE
+        run: npm run setup
+
+      - name: Compute SHA256 checksums
+        shell: pwsh
+        run: |
+          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          $files = @(
+            "dist-installer/BiliFound-$ver-Setup-x64.exe",
+            "dist-installer/BiliFound-$ver-Portable-x64.exe",
+            "dist/BiliFound-$ver-win32-x64.zip"
+          )
+          $lines = foreach ($f in $files) {
+            if (-not (Test-Path $f)) { throw "Missing artifact: $f" }
+            $h = (Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant()
+            $name = Split-Path $f -Leaf
+            $sizeMB = [Math]::Round((Get-Item $f).Length / 1MB, 1)
+            Write-Host "$h  $name  ($sizeMB MB)"
+            "$h  $name"
+          }
+          $lines | Set-Content -Encoding ascii win-sha256.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilifound-windows-x64
+          path: |
+            dist-installer/BiliFound-*-Setup-x64.exe
+            dist-installer/BiliFound-*-Portable-x64.exe
+            dist/BiliFound-*-win32-x64.zip
+            win-sha256.txt
+
+      - name: Attach Windows binaries to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
+          if (-not $tag) { $tag = "v$ver" }
+          $assets = @(
+            "dist-installer/BiliFound-$ver-Setup-x64.exe",
+            "dist-installer/BiliFound-$ver-Portable-x64.exe",
+            "dist/BiliFound-$ver-win32-x64.zip"
+          )
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag @assets --title $tag --notes "BiliFound $tag Windows x64 binaries"
+          } else {
+            gh release upload $tag @assets --clobber
+          }
