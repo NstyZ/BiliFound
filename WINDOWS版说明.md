@@ -7,13 +7,19 @@ macOS 原版与 Windows 64 位已完全同步至统一代码库，
 
 | 文件 | 大小 | 适合 |
 | --- | --- | --- |
-| **BiliFound-1.0.4-Setup-x64.exe** | ~94 MB | **发布/长期使用**：双击安装，自动建桌面与开始菜单快捷方式，带卸载程序 |
-| **BiliFound-1.0.4-Portable-x64.exe** | ~94 MB | **发给别人/U 盘**：单文件双击即用，不写注册表、不留快捷方式 |
-| **BiliFound-1.0.4-win32-x64.zip** | ~138 MB | **绿色目录**：解压即用，想直接看程序文件时用 |
+| **BiliFound-1.0.4-Setup-x64.exe** | 99.9 MB | **发布/长期使用**：双击安装，自动建桌面与开始菜单快捷方式，带卸载程序 |
+| **BiliFound-1.0.4-Portable-x64.exe** | 90.9 MB | **发给别人/U 盘**：单文件双击即用，不写注册表、不留快捷方式 |
+| **BiliFound-1.0.4-win32-x64.zip** | 138.4 MB | **绿色目录**：解压即用，想直接看程序文件时用 |
 
 三个都是 **x64**（64 位），Windows 10 1809+ / Windows 11。
 
-> 真实构建哈希与校验值见仓库根目录 [SHA256SUMS.txt](SHA256SUMS.txt) 与 GitHub Release 附件说明。
+SHA256（发布时对一下，防止传坏）：
+
+```
+82e0c45eb96f43a5b059598dc316d1897fba558a48fd9a2566deeee7ec949493  BiliFound-1.0.4-Setup-x64.exe
+0aa864b6f4f3e5e4f09d25f27709edb22269f635cc9c92edd895af7b827d5dcf  BiliFound-1.0.4-Portable-x64.exe
+e17c1a92f864a9c4119fac80d25ef38cf651526234aea0bb1ae90a7c7bc24ba  BiliFound-1.0.4-win32-x64.zip
+```
 
 > ⚠ 安装/解压位置要选普通目录（桌面、`D:\Apps`、U 盘等）。
 > 不要放进 `E:\ai\杂\Za New\...` 这类 DSH 工作区目录里运行：该目录的文件被系统标成
